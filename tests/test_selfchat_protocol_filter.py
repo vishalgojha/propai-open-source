@@ -102,7 +102,7 @@ def _build_rows():
 def _storage_with(rows, monkeypatch):
     import storage.supabase as module
 
-    monkeypatch.setattr(module, "create_client", lambda url, key: _FakeClient(rows))
+    monkeypatch.setattr(module, "create_client", lambda url, key, **kwargs: _FakeClient(rows))
     return SupabaseStorage(url="https://example.supabase.co", key="service-key")
 
 

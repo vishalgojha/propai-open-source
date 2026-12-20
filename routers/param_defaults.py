@@ -10,6 +10,14 @@ That is a defect that only shows on the direct path, which is why tests caught
 it and a user would not until it mattered. `@resolve_param_defaults` unwraps
 those parameter objects to their declared defaults, so both paths behave the
 same. A value the caller actually passed is left alone.
+
+Reach: over HTTP, FastAPI always resolved these defaults, so no public request
+ever hit this. The direct path is tests and, for `get_parsed`, the route's own
+body, which calls the storage helper rather than itself - so none of the eleven
+was reachable over HTTP. The one place it could have surfaced in production is a
+route calling another route in-process, which this tree does not do; the sweep
+was worth making anyway because the next such call would have raised TypeError
+in a request handler.
 """
 
 from __future__ import annotations
