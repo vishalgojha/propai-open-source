@@ -5976,6 +5976,11 @@ class SupabaseStorage(Storage):
         "gents_washroom_count", "play_area",
         "broker_id",
         "group_name",
+        # Requirement envelope: these are columns on the four requirement
+        # tables, not new ones. Without them here the deterministic requirement
+        # parser's budget and area never reached the row.
+        "budget_min", "budget_max", "budget_currency",
+        "area_min_sqft", "area_max_sqft", "locality_options", "bhk_options",
     }
 
     def save_typed_observation(self, parsed: ParsedObservation) -> int:

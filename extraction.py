@@ -1975,6 +1975,119 @@ def _deterministic_parsed_listings(msg_text: str) -> tuple[str | None, list[dict
     return pattern, cards
 
 
+_REQUIREMENT_CUE_RE = re.compile(
+    r"(?i)\b(?:requirement|required|require|wanted|want|looking\s+for|need(?:ed|s)?|"
+    r"buyer|tenant|client\s+(?:wants|requires|is\s+looking)|seek(?:ing)?)\b"
+)
+_REQUIREMENT_BUDGET_SINGLE_RE = re.compile(
+    r"(?i)\b(?:budget|around|upto|up\s*to|max(?:imum)?|within)\s*[:\-]?\s*"
+    r"(?:₹|rs\.?\s*)?([\d,.]+)\s*(k|thousand|l|lac|lakh|lakhs|cr|crore|crores)?\b"
+)
+
+
+def _rupees(amount: str, unit: str | None) -> float | None:
+    try:
+        value = float(str(amount).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+    unit_key = str(unit or "").strip().lower()
+    if unit_key in {"cr", "crore", "crores"}:
+        return value * 10000000
+    if unit_key in {"l", "lac", "lakh", "lakhs"}:
+        return value * 100000
+    if unit_key in {"k", "thousand"}:
+        return value * 1000
+    return value
+
+
+def _requirement_budget(text: str) -> tuple[float | None, float | None]:
+    """Read a budget range or ceiling from a requirement post."""
+    match = _REQUIREMENT_BUDGET_RANGE_RE.search(text or "")
+    if match:
+        low = _rupees(match.group(1), match.group(2))
+        high = _rupees(match.group(3), match.group(4))
+        if low is not None and high is not None:
+            return (min(low, high), max(low, high))
+    single = _REQUIREMENT_BUDGET_SINGLE_RE.search(text or "")
+    if single:
+        value = _rupees(single.group(1), single.group(2))
+        if value is not None:
+            return (None, value)
+    return (None, None)
+
+
+def _deterministic_requirement_cards(msg_text: str) -> tuple[str | None, list[dict]]:
+    """Split and parse a demand post into requirement cards, without a model.
+
+    A requirement is the mirror of a listing: it says what a client wants and
+    what they will pay, not what is available. Empty beats guessed, exactly as
+    on the listing path: a block with no budget, no BHK, no locality and no
+    building never becomes a card.
+    """
+    from deterministic_splitters import parse_chunk, parse_message
+
+    try:
+        from storage.supabase import _is_raw_spam_broadcast
+
+        if _is_raw_spam_broadcast(msg_text):
+            return None, []
+    except Exception:
+        pass
+
+    pattern, items = parse_message(msg_text)
+    if not pattern:
+        items = [parse_chunk(msg_text)]
+        pattern = "single_block"
+
+    cards: list[dict] = []
+    for item in items:
+        text = str((item.get("raw_payload") or {}).get("full_text") or item.get("normalized_message") or "")
+        if not _REQUIREMENT_CUE_RE.search(text):
+            continue
+        budget_min, budget_max = _requirement_budget(text)
+        bhk = item.get("bhk")
+        area = item.get("area_sqft")
+        locality = item.get("micro_market") or item.get("location_raw")
+        if not locality:
+            # "3 BHK for rent in Bandra West, budget ..." names the area after
+            # "in" and before the next comma. Only a place-shaped phrase is
+            # taken, so a sentence continues to produce no locality rather than
+            # a wrong one.
+            found = re.search(
+                r"(?i)\b(?:in|at|near)\s+([A-Z][A-Za-z.'\- ]{2,40}?)\s*(?:,|\.|$|\bbudget\b|\bwith\b)",
+                text,
+            )
+            if found:
+                locality = found.group(1).strip()
+        building = item.get("building_name")
+        if budget_min is None and budget_max is None and not bhk and not locality and not building:
+            continue
+        transaction = "rent" if _RENTAL_REQUIREMENT_CUE_RE.search(text) else "sale"
+        cards.append({
+            "listing_type": "requirement",
+            "message_type": "requirement",
+            "intent": "RENT" if transaction == "rent" else "BUY",
+            "transaction_type": transaction,
+            "asset_type": "commercial" if _COMMERCIAL_CUE_RE.search(text) else "residential",
+            "bhk": bhk,
+            "area_min_sqft": area,
+            "area_max_sqft": area,
+            "budget_min": budget_min,
+            "budget_max": budget_max,
+            "budget_currency": "INR",
+            "micro_market": locality,
+            "location_raw": locality,
+            "building_name": building,
+            "raw_payload": {"full_text": text, "slice_text": text},
+            "normalized_message": item.get("normalized_message") or text,
+            "summary_title": item.get("summary_title"),
+            "confidence": 1.0,
+        })
+    if not cards:
+        return None, []
+    return pattern, cards
+
+
 def _materialize_split_raw_messages(storage, parent_raw_id: int, ctx: dict, chunks: list[dict]) -> list[int]:
     """Persist LLM-selected broadcast chunks as child raw evidence rows.
 
@@ -4701,6 +4814,17 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
     if not parsed_listings and not ai_extraction_enabled():
         # Default path: no model key, so split and parse deterministically.
         deterministic_pattern, deterministic_cards = _deterministic_parsed_listings(msg_text)
+        if not deterministic_cards:
+            # A demand post is not a listing. It becomes a requirement card, or
+            # nothing; it must never be read as inventory.
+            requirement_pattern, requirement_cards = _deterministic_requirement_cards(msg_text)
+            if requirement_cards:
+                parsed_listings = requirement_cards
+                extraction_source = f"deterministic_requirement:{requirement_pattern}"
+                _logger.info(
+                    "raw_id=%d deterministic requirement: %d card(s) via %s",
+                    raw_id, len(requirement_cards), requirement_pattern,
+                )
         if deterministic_cards:
             parsed_listings = deterministic_cards
             extraction_source = f"deterministic:{deterministic_pattern}"
@@ -5273,6 +5397,12 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
             construction_stage=parsed.get("construction_stage"),
             launch_timeline=parsed.get("launch_timeline"),
             expected_possession=parsed.get("expected_possession"),
+            budget_min=parsed.get("budget_min"),
+            budget_max=parsed.get("budget_max"),
+            area_min_sqft=parsed.get("area_min_sqft"),
+            area_max_sqft=parsed.get("area_max_sqft"),
+            locality_options=parsed.get("locality_options") or [],
+            bhk_options=parsed.get("bhk_options") or [],
             broker_name=parsed.get("broker_name"),
             _broker_name_from_transport=bool(parsed.get("_broker_name_from_transport")),
             broker_phone=parsed.get("broker_phone"),

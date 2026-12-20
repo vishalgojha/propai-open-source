@@ -1744,3 +1744,52 @@ def test_ai_extract_treats_truncated_provider_as_unavailable(monkeypatch):
     assert result["extraction_source"] == "ai_unavailable"
     assert result["needs_review"] is True
     assert result["extraction"] is None
+
+
+# ── A demand post is not inventory ────────────────────────────────────────
+# The two directions are pinned together: a requirement post must produce a
+# requirement card and no listing card, and a listing post must produce listing
+# cards and no requirement card. A card in both views is the rent-read-as-
+# requirement confusion that the model path used to have.
+
+_REQUIREMENT_TEXT = (
+    "Requirement: 3 BHK for rent in Bandra West, budget 1.5 lakh per month, "
+    "immediate possession, client profile ready, family preferred"
+)
+
+_BROADCAST_TEXT = (
+    "*NCPA* - Nariman Point 3 BHK - 2880 sq ft - Fully Furnished - 40 Cr\n"
+    "*Cuffe Parade - Premium Tower* - 4 BHK - 2600 sq ft - 24.50 Cr\n"
+    "*Waterfront towers* Near Colaba PO - 3000 sq ft - 31.50 Cr"
+)
+
+
+def test_requirement_post_becomes_a_requirement_card_and_no_listing_card():
+    listing_pattern, listing_cards = extraction._deterministic_parsed_listings(_REQUIREMENT_TEXT)
+    requirement_pattern, requirement_cards = extraction._deterministic_requirement_cards(_REQUIREMENT_TEXT)
+
+    assert listing_cards == [], f"a demand post became inventory: {listing_cards!r}"
+    assert requirement_pattern
+    assert len(requirement_cards) == 1
+    card = requirement_cards[0]
+    assert card["message_type"] == "requirement"
+    assert card["intent"] == "RENT"
+    assert card["transaction_type"] == "rent"
+    assert card["asset_type"] == "residential"
+    assert card["budget_max"] == 150000.0
+    assert card["micro_market"] == "Bandra West"
+    assert card["bhk"] == "3 BHK"
+
+
+def test_listing_post_never_becomes_a_requirement_card():
+    _pattern, listing_cards = extraction._deterministic_parsed_listings(_BROADCAST_TEXT)
+    _req_pattern, requirement_cards = extraction._deterministic_requirement_cards(_BROADCAST_TEXT)
+
+    assert len(listing_cards) == 3
+    assert requirement_cards == [], f"inventory became a requirement: {requirement_cards!r}"
+
+
+def test_requirement_with_nothing_to_hold_stays_empty():
+    """Empty beats guessed: no budget, no BHK, no locality, no building."""
+    _pattern, cards = extraction._deterministic_requirement_cards("Requirement for a client")
+    assert cards == []
