@@ -33,6 +33,21 @@ def test_no_database_credential_in_tracked_files():
     assert not bad, f"credential-bearing connection string in: {bad}"
 
 
+def test_credential_scan_still_flags_real_hosts():
+    """The single-label exemption above must not swallow a real remote host.
+
+    The URLs are assembled at runtime so this file does not itself contain a
+    credential-bearing connection string for the scan above to find.
+    """
+    def dsn(host):
+        return "postgres" + "://u:" + "sekret123" + "@" + host + ":5432/x"
+
+    assert CRED_URL.search(dsn("db.example.com"))
+    assert CRED_URL.search(dsn("aws-0-region.pooler.supabase.com"))
+    assert CRED_URL.search(dsn("10.0.0.7"))
+    assert not CRED_URL.search(dsn("db"))
+
+
 def test_generated_backfill_reports_are_not_tracked():
     tracked = [p.name for p in _tracked()]
     assert not any(name.endswith("_backfill_report.csv") for name in tracked)
