@@ -3973,7 +3973,10 @@ def _slice_blocks_for_ai_items(msg_text: str, ai_items: list) -> list[str]:
         from ai_extraction import _segment_document
         segments = _segment_document(msg_text or "")
     except Exception:
-        return [msg_text] * len(ai_items)
+        # Fail closed. A whole-broadcast slice carries every sibling listing's
+        # fields, so an item handed it passes the actionability gate and
+        # becomes a card that looks complete and is not.
+        return [""] * len(ai_items)
     blocks = (segments or {}).get("blocks") or []
 
     # The segmenter intentionally returns no semantic blocks for dense,
@@ -3995,7 +3998,7 @@ def _slice_blocks_for_ai_items(msg_text: str, ai_items: list) -> list[str]:
         elif len(line_blocks) >= len(ai_items):
             blocks = line_blocks
         else:
-            return [msg_text] * len(ai_items)
+            return [""] * len(ai_items)
 
     def normalize(value: object) -> str:
         return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
@@ -4124,12 +4127,12 @@ def _slice_blocks_for_ai_items(msg_text: str, ai_items: list) -> list[str]:
                     str(blocks[index].get("text") or "")
                     for index in sorted(footer_indices)
                 ).strip()
-                result.append(footer_region or msg_text)
+                result.append(footer_region)
                 last_index = None
                 continue
         selected.add(best_index)
         text = (blocks[best_index].get("text") or "").strip()
-        result.append(text or msg_text)
+        result.append(text)
         last_index = best_index
     # A named project header before the first BHK/property anchor is shared
     # evidence for every child block in this broadcast. Carry only that
