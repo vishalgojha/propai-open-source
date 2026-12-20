@@ -69,6 +69,10 @@ def test_auth_directory_only_allowlisted_fields_and_no_writes():
             assert r.url.params['page']=='2' and r.url.params['per_page']=='2'
             assert r.headers['authorization']=='Bearer fixture-secret'
             return httpx.Response(200,json={'users':[{'id':'u','email':'test@example.invalid','created_at':'2026-11-23T10:00:00Z','user_metadata':{'first_name':'Test','last_name':'User','secret':'never'},'app_metadata':{'secret':'never'},'encrypted_password':'never','identities':['never']}]})
+        # Owner enrichment reads roles and organization_members before the
+        # workspace row; neither may widen the allowlisted field set.
+        if r.url.path in ('/rest/v1/roles', '/rest/v1/organization_members'):
+            return httpx.Response(200,json=[])
         assert r.url.path == '/rest/v1/organizations'
         assert r.url.params['select']=='owner_user_id,owner_phone'
         return httpx.Response(200,json=[])

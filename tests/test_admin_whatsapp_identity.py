@@ -43,7 +43,9 @@ def test_identity_metrics_returns_partial_data_when_source_query_fails(monkeypat
     result = admin_mod._identity_metrics()
 
     assert result["connected_session_rows"] == 2
-    assert result["unique_connected_numbers"] == 2
+    # "+91 9000000025" and "+91 90000 00025" are the same number written two
+    # ways: connected rows are 2, distinct numbers are 1.
+    assert result["unique_connected_numbers"] == 1
     assert result["active_parsing_session_rows"] == 1
     assert result["unique_active_parsing_numbers"] == 1
     assert result["unique_raw_sender_identities"] is None
