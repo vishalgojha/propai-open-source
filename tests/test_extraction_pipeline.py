@@ -1228,7 +1228,12 @@ def test_duplicate_hash_reuses_existing_parsed_rows(monkeypatch):
             "sender_phone": "919000000093",
             "group": "group@g.us",
             "group_name": "Bandra Brokers",
-            "msg_text": "duplicate body",
+            # A body long enough that the cheap length gate would not drop it
+            # first: the duplicate path exists for messages that would
+            # otherwise be extracted, and a 14-character message can never be
+            # a listing, so it would be skipped as too short and never reach
+            # this check.
+            "msg_text": "2 BHK for rent in Bandra West, 850 sqft, 65k, semi furnished",
             "instance": "test",
             "is_dm": False,
             "message_uid": "test-1235",

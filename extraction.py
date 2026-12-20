@@ -4645,9 +4645,11 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
     if isinstance(preparsed_input, list):
         extraction_source = "reviewed_reparse_preview"
         ai_result = {"extraction_source": extraction_source, "extractions": []}
-    elif not parsed_listings and os.getenv("EXTRACTION_MODE", "model_first").strip().lower() != "model_first":
-        # Keep exact-copy reuse, but never split production messages with
-        # regex/template heuristics. LLM boundary discovery owns this decision.
+    if not parsed_listings and not isinstance(preparsed_input, list):
+        # Exact-copy reuse is not boundary discovery: it copies rows that were
+        # already extracted from the identical text, so it stays on whatever
+        # the extraction mode is. Splitting a new message with regexes is what
+        # the mode gate protects, and that happens further down.
         duplicate_source = None
         # Never clone a historical partial parse for a message whose source
         # now proves it is a bulk broadcast. Older pipeline versions may have
