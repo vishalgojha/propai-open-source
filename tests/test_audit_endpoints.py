@@ -280,7 +280,10 @@ def test_phone_list_resolves_authenticated_workspace(monkeypatch):
         return function(*args, **kwargs)
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(asyncio, "to_thread", inline_to_thread)
     monkeypatch.setattr(ws_mod, "_merged_ingestor_list", lambda **kw: ({}, False, ""))
 
@@ -317,7 +320,10 @@ def test_create_phone_reuses_workspace_placeholder(monkeypatch):
         return function(*args, **kwargs)
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_first_ingestor_response", ingestor)
     monkeypatch.setattr(ws_mod, "_require_org_permission", allow_phone_management)
     monkeypatch.setattr(asyncio, "to_thread", inline_to_thread)
@@ -346,7 +352,10 @@ def test_phone_list_marks_missing_session_as_stopped_when_ingestor_is_reachable(
         return function(*args, **kwargs)
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_merged_ingestor_list", merged_list)
     monkeypatch.setattr(ws_mod, "_broker_live_statuses", {})
     monkeypatch.setattr(asyncio, "to_thread", inline_to_thread)
@@ -377,7 +386,10 @@ def test_phone_list_exposes_ingestor_auth_configuration_error(monkeypatch):
         return function(*args, **kwargs)
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_merged_ingestor_list", merged_list)
     monkeypatch.setattr(ws_mod, "_broker_live_statuses", {})
     monkeypatch.setattr(asyncio, "to_thread", inline_to_thread)
@@ -455,7 +467,10 @@ def test_connect_phone_maps_ingestor_unauthorized_to_dependency_error(monkeypatc
     async def inline_to_thread(function, *args, **kwargs):
         return function(*args, **kwargs)
 
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_require_org_permission", allow_phone_management)
     monkeypatch.setattr(ws_mod, "_scoped_phone", scoped_phone)
     monkeypatch.setattr(ws_mod, "_first_ingestor_response", ingestor)
@@ -506,7 +521,10 @@ def test_pair_code_rejects_phone_already_saved_in_workspace(monkeypatch):
         return {"connected": False}
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_require_org_permission", allow_phone_management)
     monkeypatch.setattr(ws_mod, "_scoped_phone", scoped_phone)
     monkeypatch.setattr(ws_mod, "_first_ingestor_response", ingestor)
@@ -554,7 +572,10 @@ def test_pair_code_calls_pairing_without_connecting_first(monkeypatch):
         return {"connected": False}
 
     monkeypatch.setattr(ws_mod, "storage", FakeStorage())
-    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id", lambda user, tenant_id: "workspace-real")
+    async def _fake_active_org(user, tenant_id):
+        return "workspace-real"
+
+    monkeypatch.setattr(ws_mod, "_resolve_active_organization_id_async", _fake_active_org)
     monkeypatch.setattr(ws_mod, "_require_org_permission", allow_phone_management)
     monkeypatch.setattr(ws_mod, "_scoped_phone", scoped_phone)
     monkeypatch.setattr(ws_mod, "_first_ingestor_response", ingestor)
