@@ -74,6 +74,11 @@ _FLOOR_RE = re.compile(
 _AREA_RE = re.compile(
     r"(?i)\b(?:carpet|built\s*up|super\s*built\s*up|usable|area|sq\.?\s*ft|sqft)\b"
     r"[^0-9]{0,12}([\d,]+(?:\.\d+)?)\s*(sqft|sq\.?\s*ft|sft)?"
+    # Brokers write the area both ways: "carpet 650 sq.ft" and "739 sq.ft BU".
+    # The second form is common on commercial posts, and without it a block
+    # whose only property field is "739 sq.ft BU" reads as having none and is
+    # dropped from the split.
+    r"|(\d[\d,]*(?:\.\d+)?)\s*(?:sq\.?\s*ft|sqft|sft)\b"
 )
 _PRICE_RE = re.compile(
     r"(?i)(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lac|lacs|lakh|lakhs|l|k)\b"
@@ -271,8 +276,12 @@ def _extract_area_sqft(text: str) -> float | None:
     match = _AREA_RE.search(text or "")
     if not match:
         return None
+    # Group 1 is the unit-first form ("carpet 650"); group 3 is number-first.
+    value = match.group(1) or match.group(3)
+    if not value:
+        return None
     try:
-        return float(match.group(1).replace(",", ""))
+        return float(value.replace(",", ""))
     except ValueError:
         return None
 
