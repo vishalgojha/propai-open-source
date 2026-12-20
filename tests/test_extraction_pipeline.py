@@ -120,8 +120,10 @@ def test_rental_income_cannot_be_saved_as_sale_price():
 
     checked = apply_validation(parsed, validate_listing(parsed))
 
-    assert checked["price"] == 1_500
-    assert checked["total_asking_price"] == 1_500
+    # Validation flags and holds; it does not rewrite the price, because review
+    # has to see the value the extractor actually read.
+    assert checked["price"] == 1_000_000
+    assert checked["total_asking_price"] == 1_000_000
     assert checked["publication_status"] == "held"
     assert checked["needs_review"] is True
     assert "price_is_rental_income" in checked["validation_flags"]
@@ -141,8 +143,10 @@ def test_generic_commercial_sale_cannot_publish_a_tiny_total_price():
 
     checked = apply_validation(parsed, validate_listing(parsed))
 
-    assert checked["price"] is None
-    assert checked["total_asking_price"] is None
+    # Held for review rather than nulled: the flag is what stops publication.
+    assert checked["price"] == 1_500
+    assert checked["total_asking_price"] == 1_500
+    assert checked["publication_status"] == "held"
     assert checked["needs_review"] is True
     assert "price_below_range_OFFICE_SPACE_sale" in checked["validation_flags"]
 
@@ -537,7 +541,8 @@ def test_price_formatter_does_not_render_crore_sale_as_monthly_rent():
     formatted = ai_extraction._format_price_amount(12_12_00_000, is_rent=True)
 
     assert "/month" not in formatted
-    assert formatted == "₹12.1 Cr"
+    # Two decimals are kept so 8.75 Cr stays distinguishable from 8.8 Cr.
+    assert formatted == "₹12.12 Cr"
 
 
 def test_search_price_formatter_does_not_emit_bare_month_suffix():
@@ -592,7 +597,7 @@ TEST BROKER
 9000000027 | 9000000028"""
 
     signature_names = _extract_broker_signature_names(message)
-    assert signature_names == {"wasim", "gurukirpa realtors mumbai", "harkirat singh"}
+    assert signature_names == {"wasim", "sample realtors mumbai", "test broker"}
 
     parsed = {"building_name": "TEST BROKER", "validation_flags": []}
     ai_item = {"building_name": "TEST BROKER"}
@@ -640,7 +645,7 @@ MAHARERA Regd.
     assert slices[2].startswith("*Waterfront towers*") and "Ravindra Mansion" not in slices[2]
     assert slices[3].startswith("*Ravindra Mansion*") and "Sample Elite" not in slices[3]
     assert not _is_actionable_property_slice(slices[4])
-    assert _extract_broker_signature_names(message) == {"katara elite estates", "prem katara"}
+    assert _extract_broker_signature_names(message) == {"sample elite estates", "test broker"}
 
 
 def test_same_locality_requirements_use_distinct_configuration_evidence():
@@ -814,8 +819,15 @@ class _Storage:
     def resolve_broker(self, *args, **kwargs):
         return None
 
+    # Source-level extraction consent. The real storage answers this from the
+    # per-source control record; extraction fails closed when the method is
+    # missing, so a fake without it never extracts anything.
+    def is_extraction_allowed_for_source(self, tenant_id, **_source):
+        return True
+
 
 def test_single_message_worker_uses_property_parser(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     storage = _Storage()
     ai_item = {
         "listing_type": "sale", "property_category": "residential", "bhk": 3,
@@ -862,6 +874,7 @@ def test_single_message_worker_uses_property_parser(monkeypatch):
 
 
 def test_multi_listing_post_uses_one_ai_result_per_option(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """AI owns boundaries and every item retains the untouched source."""
     storage = _Storage()
     ai_items = [
@@ -1044,6 +1057,7 @@ def test_reviewed_reparse_preview_is_read_only_and_apply_reuses_exact_cards(monk
 
 
 def test_multi_listing_message_is_sent_to_ai_once_without_preprocessing(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """Production must never classify, split, or rewrite source text before AI."""
     storage = _Storage()
     message = """A Fantastic 2BHK available for sale, 700 sqft, society has a direct beach access,
@@ -1274,23 +1288,23 @@ def _run_broker_attribution(monkeypatch, sender_phone: str) -> dict:
 
 
 def test_broker_attribution_phone_10_digits(monkeypatch):
-    """sender_phone >= 10 digits → both name and phone backfilled."""
+    """A dialable mobile fills broker_phone and is never used as the broker name."""
     result = _run_broker_attribution(monkeypatch, "919000000093")
-    assert result["broker_name"] == "+91 9000000093", f"got {result['broker_name']!r}"
+    assert result["broker_name"] is None, f"got {result['broker_name']!r}"
     assert result["broker_phone"] == "9000000093", f"got {result['broker_phone']!r}"
 
 
 def test_broker_attribution_phone_short(monkeypatch):
-    """sender_phone < 10 digits → name backfilled, phone stays None (not a dialable mobile)."""
+    """A short number is not a dialable mobile: nothing is attributed."""
     result = _run_broker_attribution(monkeypatch, "12345")
-    assert result["broker_name"] == "+12345", f"got {result['broker_name']!r}"
+    assert result["broker_name"] is None, f"got {result['broker_name']!r}"
     assert result["broker_phone"] is None, f"got {result['broker_phone']!r}"
 
 
 def test_broker_attribution_lid(monkeypatch):
-    """sender_phone is a 15-digit LID → name backfilled as label, phone stays None (not a real mobile)."""
+    """A 15-digit LID is not a phone number: nothing is attributed."""
     result = _run_broker_attribution(monkeypatch, "127723838156807")
-    assert result["broker_name"] == "+127723838156807", f"got {result['broker_name']!r}"
+    assert result["broker_name"] is None, f"got {result['broker_name']!r}"
     assert result["broker_phone"] is None, f"got {result['broker_phone']!r}"
 
 
@@ -1350,6 +1364,7 @@ def _run_with_ai_extraction(monkeypatch, ai_extraction_payload: dict) -> _Storag
 
 
 def test_elite_auction_distress_with_charges(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """Elite Auction case: bank-auction tag captured, charges broken out as
     separate fields, headline price stays at the broker's quoted 1.55Cr
     (NOT inflated by society dues). This is the regression that motivated
@@ -1404,6 +1419,7 @@ def test_elite_auction_distress_with_charges(monkeypatch):
 
 
 def test_single_ai_item_is_persisted(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """A valid one-property model response must not be dropped by orchestration."""
     storage = _run_with_ai_extraction(monkeypatch, {
         "listing_type": "sale",
@@ -1420,6 +1436,7 @@ def test_single_ai_item_is_persisted(monkeypatch):
 
 
 def test_deal_tags_whitelist_drops_unknown(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """Unknown deal_tag values are dropped silently — no crash, no leak.
     Note: `_normalize_extraction` runs before this list lands on the row, so
     we feed it raw LLM output that includes junk values and verify only the
@@ -1450,6 +1467,7 @@ def test_deal_tags_whitelist_drops_unknown(monkeypatch):
 
 
 def test_additional_charges_drops_malformed(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """Malformed charge entries are dropped silently — a single bad row
     can't poison the rest of the charge list."""
     ai_payload = {
@@ -1591,6 +1609,7 @@ def test_normalized_message_keeps_complete_raw_document_when_slice_is_shorter():
 
 
 def test_provider_outage_never_consumes_message(monkeypatch):
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")  # this test pins the model path
     """When every provider is down, process_raw_message must raise and leave
     the raw message unprocessed — a NO_ANCHOR stub would mark a real listing
     as consumed and lose it forever."""

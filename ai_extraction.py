@@ -1424,10 +1424,30 @@ def _normalize_configuration_type(value, bhk=None) -> str | None:
 
 
 def _segment_document(raw_text: str, ctx: dict | None = None) -> dict:
-    """Return model-selected source blocks without deterministic parsing."""
-    from extraction import preview_source_boundaries
+    """Return the document's source blocks.
 
-    _pattern, chunks = preview_source_boundaries(raw_text, (ctx or {}).get("tenant_id"))
+    Deterministic segmentation is the default. The release ships with no model
+    key and EXTRACTION_AI_ENABLED off, so a multi-property post has to split
+    into its listings for free and instantly; the splitter is the same one the
+    preflight classifier uses. When the paid model is enabled it owns ambiguous
+    boundaries, and the deterministic splitter is the fallback for posts the
+    model could not split.
+    """
+    from extraction import ai_extraction_enabled, preview_source_boundaries
+
+    ctx = ctx or {}
+    chunks: list[dict] = []
+    if ai_extraction_enabled():
+        _pattern, llm_chunks = preview_source_boundaries(raw_text, ctx.get("tenant_id"))
+        chunks = list(llm_chunks or [])
+    if len(chunks) < 2:
+        from deterministic_splitters import split_message_into_chunks
+
+        _pattern, texts = split_message_into_chunks(raw_text)
+        if len(texts) >= 2:
+            chunks = [{"normalized_message": text} for text in texts]
+    if not chunks:
+        chunks = [{"normalized_message": raw_text}]
     blocks = []
     for index, chunk in enumerate(chunks):
         text = str(chunk.get("normalized_message") or "").strip()
