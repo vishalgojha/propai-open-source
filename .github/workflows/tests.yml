@@ -1,12 +1,13 @@
 name: Tests
 
-# Runs the test modules that are proven green on this runner. The list lives in
-# tests/ci-green.txt and grows one module at a time, in the commit that makes
-# the module pass. Modules that need a live Postgres are not on it.
+# Runs the whole test suite: `pytest` from the repository root, no list, no
+# exclusions. A module that needs something this runner cannot give it skips
+# with a marker naming what it needs, so the skip count is the record of what
+# was not run rather than a file someone has to maintain.
 #
 # This is deliberately a separate workflow from selfhost.yml: that one proves
 # the compose stack boots and answers, this one proves the Python suite still
-# passes. A red run here means a module on the list regressed.
+# passes.
 
 on:
   push:
@@ -16,7 +17,7 @@ on:
 
 jobs:
   pytest:
-    name: pytest over tests/ci-green.txt
+    name: pytest over the whole suite
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -33,12 +34,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
 
-      - name: Run the modules on the proven list
+      - name: Run the whole suite
         run: |
           set -euo pipefail
-          modules=$(grep -v '^#' tests/ci-green.txt | grep -v '^[[:space:]]*$' | tr '\n' ' ')
-          echo "Running: ${modules}"
-          python -m pytest -q ${modules}
+          python -m pytest -q
 
   go-build:
     name: Go build (whatsmeow ingestor)
