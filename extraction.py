@@ -2665,6 +2665,22 @@ def _parse_deposit(raw_text: str, monthly_rent: float | None = None) -> dict:
     return result
 
 
+def _apply_canonical_confidence(item: dict, *, force_review: bool = False) -> dict:
+    """Merge the canonical confidence values onto the caller's own dict.
+
+    ``canonicalize_extraction_confidence`` returns a copy. Assigning that copy
+    back to the local name used to leave the caller's dict untouched, so every
+    later repair written to the local name (building and locality grounding
+    included) silently stopped reaching the item the caller stores. Merge in
+    place instead, so the caller's dict and the parsed row cannot disagree and
+    a future repair cannot hide the same way.
+    """
+    if not isinstance(item, dict):
+        return canonicalize_extraction_confidence(item, force_review=force_review)
+    item.update(canonicalize_extraction_confidence(item, force_review=force_review))
+    return item
+
+
 def _ai_extraction_to_parsed(
     ai_extraction: dict,
     raw_text: str,
@@ -2684,6 +2700,7 @@ def _ai_extraction_to_parsed(
     """
     # Normalize provider absence markers before any routing or typed-field
     # coercion.  This keeps webhook and worker persistence on one contract.
+    caller_item = ai_extraction if isinstance(ai_extraction, dict) else None
     ai_extraction = _clean_extraction_value(dict(ai_extraction or {}))
     ai_extraction = _source_ground_requirement_item(
         ai_extraction,
@@ -2752,7 +2769,7 @@ def _ai_extraction_to_parsed(
     ai_extraction = _apply_source_grounded_bhk_fallback(
         ai_extraction, raw_text, slice_text
     )
-    ai_extraction = canonicalize_extraction_confidence(
+    ai_extraction = _apply_canonical_confidence(
         ai_extraction, force_review=bool(ai_extraction.get("needs_review"))
     )
     # ``listing_count`` is a structural field, not a free-form AI fact.  Only
@@ -2887,6 +2904,11 @@ def _ai_extraction_to_parsed(
     if inferred_locality and not location_raw:
         location_raw = inferred_locality
     ai_building = ai_extraction.get("building_name")
+    # A model can glue the locality onto the building when the source marks the
+    # real boundary: "*Rustomjee Crown* prabhadevi" arrives as "Rustomjee Crown
+    # prabhadevi". The emphasis in the source is the boundary, so repair the
+    # name from it and keep the raw value for audit. Only a trailing token that
+    # resolves to a locality is removed, never a suffix such as "Bldg".
     # The enrichment registry is authoritative for identity.  Apply its
     # canonical spelling before title generation, persistence, and property
     # type interpretation; previously this helper existed but was never
@@ -3184,6 +3206,30 @@ def _ai_extraction_to_parsed(
     if listing_type == "rent" and rent_price_needs_review(parsed.get("monthly_rent"), raw_text):
         parsed["needs_review"] = True
         parsed["confidence"] = 0.3
+    # The grounding steps above return new dicts, so until now the caller kept
+    # the raw AI values while this function's row carried the grounded ones.
+    # That is two truths about one card: the row a broker reads and the item
+    # stored with it disagreed. Write the grounded values back onto the
+    # caller's own dict so both agree, and keep the raw value for audit when a
+    # building name was repaired away from what the model said.
+    if caller_item is not None and caller_item is not ai_extraction:
+        original_building = str(caller_item.get("building_name") or "").strip()
+        grounded_building = str(ai_extraction.get("building_name") or "").strip()
+        if original_building and grounded_building and original_building != grounded_building:
+            tail = original_building[len(grounded_building):].strip()
+            glued_locality = tail.casefold() in {
+                str(parsed.get("micro_market") or "").casefold(),
+                str(parsed.get("location_raw") or "").casefold(),
+            }
+            if original_building.casefold().startswith(grounded_building.casefold() + " ") and (
+                glued_locality or _known_locality_in_text(tail)
+            ):
+                ai_extraction["building_name_ungrounded"] = original_building
+                flags = list(ai_extraction.get("validation_flags") or [])
+                flags.append("building_name_repaired_from_explicit_source_boundary")
+                ai_extraction["validation_flags"] = list(dict.fromkeys(flags))
+        caller_item.clear()
+        caller_item.update(ai_extraction)
     return parsed
 
 
@@ -3458,7 +3504,7 @@ def _ai_extraction_to_typed(
     )
     ai = apply_authority_result(ai, authority_result)
     ai = _apply_source_evidence_gates(ai, source_text)
-    ai = canonicalize_extraction_confidence(ai, force_review=bool(ai.get("needs_review")))
+    ai = _apply_canonical_confidence(ai, force_review=bool(ai.get("needs_review")))
     asset = str(ai.get("property_category") or "residential").lower()
     if asset not in {"residential", "commercial"}:
         asset = "residential"

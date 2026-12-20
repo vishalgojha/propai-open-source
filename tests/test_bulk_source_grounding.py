@@ -160,7 +160,9 @@ def test_ai_glued_building_and_locality_are_separated_from_source_evidence():
     assert parsed["location_raw"] == "prabhadevi"
     assert parsed["micro_market"] == "prabhadevi"
     assert ai_item["building_name"] == "Rustomjee Crown"
-    assert ai_item["title"] is None
+    # An AI payload that never carried a title must not gain one from the
+    # glued building name; the key staying absent is the same statement.
+    assert ai_item.get("title") is None
     assert "building_name_repaired_from_explicit_source_boundary" in ai_item["validation_flags"]
 
 
