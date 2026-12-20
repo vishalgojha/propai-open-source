@@ -36,7 +36,9 @@ WORKSPACE_TWO_KEY = "ppai_second_workspace_ci_token_0123456789abcdef"
 WORKSPACE_TWO_ID = "55555555-5555-4555-8555-555555555555"
 WORKSPACE_TWO_USER = "44444444-4444-4444-8444-444444444444"
 WORKSPACE_TWO_KEY_ID = "66666666-6666-4666-8666-666666666666"
-PAYLOAD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples", "broadcast.json")
+EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
+PAYLOAD = os.path.join(EXAMPLES, "broadcast.json")
+REQUIREMENT_PAYLOAD = os.path.join(EXAMPLES, "requirement.json")
 
 
 def fail(message: str) -> None:
@@ -112,6 +114,16 @@ def main() -> None:
     if not source.startswith("deterministic:"):
         fail(f"the sample broadcast should extract with no model key, got {source!r}")
 
+    with open(REQUIREMENT_PAYLOAD, "rb") as handle:
+        requirement_payload = handle.read()
+    requirement = request("POST", "/api/selfhost/ingest", body=requirement_payload, internal=True)
+    print(f"requirement ingest: {json.dumps(requirement)}")
+    if requirement.get("cards") != 1:
+        fail(f"expected 1 requirement card, got {requirement.get('cards')!r} ({json.dumps(requirement)})")
+    source = str(requirement.get("extraction_source") or "")
+    if not source.startswith("deterministic_requirement:"):
+        fail(f"the requirement broadcast should parse with no model key, got {source!r}")
+
     for query, expected_building, expected_price in (
         ("NCPA", "NCPA", 400000000),
         ("Waterfront", "Waterfront towers", 315000000),
@@ -129,8 +141,14 @@ def main() -> None:
 
     everything = search(WORKSPACE_ONE_KEY)
     if everything.get("count") != 3:
-        fail(f"the workspace should see all three cards, saw {everything.get('count')!r}")
+        fail(f"the workspace should see all three listing cards, saw {everything.get('count')!r}")
     print("search with no term: 3 cards")
+
+    # A demand post must not appear in the listing search.
+    demand = search(WORKSPACE_ONE_KEY, "Requirement")
+    if demand.get("count"):
+        fail(f"a requirement post leaked into the listing search: {json.dumps(demand)[:500]}")
+    print("listing search for the requirement text: 0 cards")
 
     create_second_workspace()
     for query in ("NCPA", ""):

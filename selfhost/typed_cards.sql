@@ -1104,7 +1104,7 @@ grant execute on function public.external_typed_card_search(uuid, text, integer,
 --                         transaction_type, bhk, area, locality_raw,
 --                         locality_resolved, location_raw, micro_market,
 --                         building_name, broker_id, broker_name, broker_phone,
---                         created_at
+--                         created_at, first_seen, last_seen
 --
 -- Where a legacy column has no exact source it is mapped, not invented:
 -- price is the transaction's own money column in rupees (asking price, monthly
@@ -1225,6 +1225,7 @@ create or replace view public.parsed_output_unified as
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_sale_listings
 union all
@@ -1235,6 +1236,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_rent_listings
 union all
@@ -1245,6 +1247,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_sale_listings
 union all
@@ -1255,6 +1258,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_rent_listings
 union all
@@ -1265,6 +1269,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_sale_requirements
 union all
@@ -1275,6 +1280,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_rent_requirements
 union all
@@ -1285,6 +1291,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_sale_requirements
 union all
@@ -1295,6 +1302,7 @@ union all
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
          broker_name as broker_name, broker_phone as broker_phone, created_at,
+         created_at as first_seen, last_seen_at as last_seen,
          'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_rent_requirements;
 

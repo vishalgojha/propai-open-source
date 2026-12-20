@@ -2,61 +2,129 @@
 //
 //   docker compose run --rm -T mcp node scripts/selfhost-smoke.mjs
 //
-// Starts the stdio transport in the same container, lists tools, calls
-// raw_message_search against the seeded database and fails if no message comes
-// back. This is the MCP half of the self-host CI check; the API half is a curl
-// in the workflow.
+// Starts the stdio transport in the same container, lists tools, then calls the
+// three typed tools the release turns on — raw_message_search, market_search,
+// requirement_search and listing_get — against the database the API half of CI
+// just ingested into. Every one of them must answer for the workspace that owns
+// the cards and answer with nothing for a second workspace, so a tenant filter
+// that stops filtering fails here rather than in production.
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const QUERY = process.env.SELFHOST_SMOKE_QUERY || "BKC";
+const REQUIREMENT_LOCALITY = "Bandra West";
+// Created by selfhost/ci/ingest_then_search.py, which the workflow runs before
+// this step. It owns no cards.
+const SECOND_WORKSPACE = "55555555-5555-4555-8555-555555555555";
 
 function fail(message) {
   console.error(`::error::${message}`);
   process.exit(1);
 }
 
-const transport = new StdioClientTransport({
-  command: process.execPath,
-  args: ["dist/stdio.js"],
-  env: { ...process.env },
-  stderr: "inherit",
-});
-
-const client = new Client({ name: "selfhost-smoke", version: "1.0.0" }, { capabilities: {} });
-
-try {
-  await client.connect(transport);
-} catch (error) {
-  fail(`MCP client could not connect: ${error instanceof Error ? error.message : error}`);
-}
-
-const tools = await client.listTools();
-if (!tools.tools.some((tool) => tool.name === "raw_message_search")) {
-  fail(`raw_message_search is missing; the server listed ${tools.tools.length} tool(s)`);
-}
-console.log(`MCP server listed ${tools.tools.length} tool(s), raw_message_search present`);
-
-let text = "";
-try {
-  const result = await client.callTool({
-    name: "raw_message_search",
-    arguments: { query: QUERY, limit: 3 },
+async function connect(env) {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/stdio.js"],
+    env: { ...process.env, ...env },
+    stderr: "inherit",
   });
-  text = (result.content || []).map((part) => part.text || "").join("\n");
-} catch (error) {
-  fail(`raw_message_search failed: ${error instanceof Error ? error.message : error}`);
+  const client = new Client({ name: "selfhost-smoke", version: "1.0.0" }, { capabilities: {} });
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    fail(`MCP client could not connect: ${error instanceof Error ? error.message : error}`);
+  }
+  return client;
 }
 
-await client.close();
-
-if (!/raw message/i.test(text)) {
-  fail(`raw_message_search returned no messages for "${QUERY}": ${text.slice(0, 500)}`);
+async function call(client, name, args) {
+  let result;
+  try {
+    result = await client.callTool({ name, arguments: args });
+  } catch (error) {
+    fail(`${name} failed: ${error instanceof Error ? error.message : error}`);
+  }
+  const text = (result.content || []).map((part) => part.text || "").join("\n");
+  return { text, structured: result.structuredContent || {} };
 }
-if (!text.includes(QUERY)) {
-  fail(`raw_message_search results do not mention "${QUERY}": ${text.slice(0, 500)}`);
-}
 
-console.log(`MCP raw_message_search("${QUERY}") returned messages:`);
-console.log(text.split("\n").slice(0, 8).join("\n"));
+const workspaceOne = await connect({});
+const tools = await workspaceOne.listTools();
+for (const name of ["raw_message_search", "market_search", "requirement_search", "listing_get"]) {
+  if (!tools.tools.some((tool) => tool.name === name)) {
+    fail(`${name} is missing; the server listed ${tools.tools.length} tool(s)`);
+  }
+}
+console.log(`MCP server listed ${tools.tools.length} tool(s); the four checked tools are present`);
+
+// ── raw messages ────────────────────────────────────────────────────────────
+const raw = await call(workspaceOne, "raw_message_search", { query: QUERY, limit: 3 });
+if (!/raw message/i.test(raw.text) || !raw.text.includes(QUERY)) {
+  fail(`raw_message_search returned no messages for "${QUERY}": ${raw.text.slice(0, 500)}`);
+}
+console.log(`raw_message_search("${QUERY}") returned messages`);
+
+// ── listings ────────────────────────────────────────────────────────────────
+const market = await call(workspaceOne, "market_search", { query: "NCPA Nariman Point 3 BHK", limit: 5 });
+if (!/NCPA/i.test(market.text)) {
+  fail(`market_search did not return the NCPA listing: ${market.text.slice(0, 800)}`);
+}
+if (/last seen date unavailable/i.test(market.text)) {
+  fail(`a listing came back without a last-seen date: ${market.text.slice(0, 800)}`);
+}
+if (/\d{6,}\s*Cr/.test(market.text)) {
+  fail(`a listing price is off by orders of magnitude: ${market.text.slice(0, 800)}`);
+}
+console.log(`market_search returned the ingested listings:\n${market.text.split("\n").slice(0, 5).join("\n")}`);
+
+// ── the requirement post is demand, not inventory ───────────────────────────
+const requirement = await call(workspaceOne, "requirement_search", { location: REQUIREMENT_LOCALITY, limit: 5 });
+if (/No matching requirements found/i.test(requirement.text)) {
+  fail(`requirement_search found nothing for ${REQUIREMENT_LOCALITY}: ${requirement.text.slice(0, 500)}`);
+}
+if (!requirement.text.includes(REQUIREMENT_LOCALITY)) {
+  fail(`requirement_search did not return the ${REQUIREMENT_LOCALITY} requirement: ${requirement.text.slice(0, 500)}`);
+}
+console.log(`requirement_search("${REQUIREMENT_LOCALITY}") returned the requirement`);
+
+const demandInMarket = await call(workspaceOne, "market_search", { query: "requirement 3 BHK Bandra West 1.5 lakh rent", limit: 5 });
+if (/150000|residential_rent|Requirement:/i.test(demandInMarket.text)) {
+  fail(`market_search returned the requirement post as inventory: ${demandInMarket.text.slice(0, 800)}`);
+}
+console.log("market_search does not return the requirement post");
+
+// ── one listing, in full ────────────────────────────────────────────────────
+const rows = market.structured.results || [];
+const listingId = rows[0]?.source_message_id || rows[0]?.id || rows[0]?.listing_id;
+if (!listingId) {
+  fail(`market_search returned no listing id to fetch: ${JSON.stringify(market.structured).slice(0, 500)}`);
+}
+const single = await call(workspaceOne, "listing_get", { listing_id: String(listingId) });
+if (/not found/i.test(single.text)) {
+  fail(`listing_get could not fetch ${listingId}: ${single.text.slice(0, 500)}`);
+}
+if (/last seen date unavailable/i.test(single.text)) {
+  fail(`listing_get(${listingId}) has no last-seen date: ${single.text.slice(0, 500)}`);
+}
+console.log(`listing_get(${listingId}): ${single.text.split("\n")[0]}`);
+
+await workspaceOne.close();
+
+// ── a second workspace sees none of it ──────────────────────────────────────
+const workspaceTwo = await connect({ PROPAI_TENANT_ID: SECOND_WORKSPACE });
+const twoMarket = await call(workspaceTwo, "market_search", { query: "NCPA Nariman Point 3 BHK", limit: 5 });
+if (/NCPA|₹/i.test(twoMarket.text)) {
+  fail(`a second workspace saw a listing: ${twoMarket.text.slice(0, 800)}`);
+}
+const twoRequirement = await call(workspaceTwo, "requirement_search", { location: REQUIREMENT_LOCALITY, limit: 5 });
+if (!/No matching requirements found/i.test(twoRequirement.text)) {
+  fail(`a second workspace saw a requirement: ${twoRequirement.text.slice(0, 800)}`);
+}
+const twoListing = await call(workspaceTwo, "listing_get", { listing_id: String(listingId) });
+if (!/not found/i.test(twoListing.text)) {
+  fail(`a second workspace fetched listing ${listingId}: ${twoListing.text.slice(0, 800)}`);
+}
+await workspaceTwo.close();
+console.log("second workspace: 0 listings, 0 requirements, listing_get not found");

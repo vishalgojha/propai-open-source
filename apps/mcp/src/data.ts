@@ -9,7 +9,7 @@ import { clusterNormalizedListings, filterNormalizedListings, parseRawMessageLis
 export const PUBLIC_LISTING_COLUMNS =
   "source_message_id, source_group_name, listing_type, area, sub_area, location, price, price_type, size_sqft, furnishing, bhk, property_type, title, description, raw_message, cleaned_message, primary_contact_name, primary_contact_number, primary_contact_wa, message_timestamp";
 const PARSED_MARKET_COLUMNS =
-  "id, raw_message_id, listing_index, message_type, intent, transaction_type, bhk, price, price_unit, area_sqft, furnishing, location_raw, area, micro_market, building_name, broker_name, broker_phone, profile_name, raw_payload, summary_title, created_at";
+  "id, raw_message_id, listing_index, message_type, intent, transaction_type, bhk, price, price_unit, area_sqft, furnishing, location_raw, area, micro_market, building_name, broker_name, broker_phone, profile_name, raw_payload, summary_title, created_at, first_seen, last_seen";
 const LISTING_MARKET_COLUMNS =
   "id, intent, transaction_type, property_type, bhk, price, price_unit, area_sqft, furnishing, location_label, landmark_name, micro_market, building_name, broker_name, broker_phone, listing_source, latest_raw_message_id, representative_raw_message_id, first_seen, last_seen, created_at, updated_at";
 const DIRECT_LISTING_SPECS = [
@@ -311,8 +311,12 @@ function mapParsedRowToPublicListing(row: Record<string, unknown>): PublicListin
     primary_contact_name: brokerName,
     primary_contact_number: brokerPhone,
     primary_contact_wa: brokerPhone,
-    message_timestamp: firstString(raw.timestamp, row.created_at),
+    message_timestamp: firstString(row.last_seen, raw.timestamp, row.created_at),
     created_at: firstString(row.created_at),
+    // A card that cannot say when it was last seen gets quoted as current
+    // when it is stale, so both dates travel with every parsed row.
+    first_seen: firstString(row.first_seen, row.created_at),
+    last_seen: firstString(row.last_seen, row.created_at),
   };
 }
 
@@ -790,6 +794,28 @@ function normalizedToPublicListing(row: NormalizedListing): PublicListing {
   };
 }
 
+// A raw message that is stored as a requirement is demand, not inventory. The
+// source-backed listing path parses raw text on its own, so without this it
+// re-reads a requirement post and offers it as a rent listing.
+export function excludeRequirementSources<T extends { id?: unknown }>(rows: T[], requirementIds: Set<number>): T[] {
+  if (!requirementIds.size) return rows;
+  return rows.filter((row) => !requirementIds.has(Number(row.id)));
+}
+
+export async function requirementRawMessageIds(tenantId: string): Promise<Set<number>> {
+  const { data, error } = await supabase
+    .from("requirements_unified")
+    .select("raw_message_id")
+    .eq("tenant_id", tenantId)
+    .limit(5000);
+  if (error) throw new Error(error.message);
+  return new Set(
+    (data || [])
+      .map((row: { raw_message_id?: unknown }) => Number(row.raw_message_id))
+      .filter((id) => Number.isFinite(id)),
+  );
+}
+
 export async function searchSourceBackedListings(input: {
   tenantId: string;
   query?: string;
@@ -828,8 +854,10 @@ export async function searchSourceBackedListings(input: {
   query = query.eq("is_group", true);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
+  const demandIds = await requirementRawMessageIds(input.tenantId);
+  const candidates = excludeRequirementSources(data || [], demandIds);
   const queryTerms = String(input.query || "").toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 3);
-  const parsed = (data || []).flatMap((row: any) => {
+  const parsed = candidates.flatMap((row: any) => {
     const text = String(row.message || "");
     if (queryTerms.length && !queryTerms.every((term) => text.toLowerCase().includes(term))) return [];
     return parseRawMessageListing({ rawId: row.id, group: row.group_name, timestamp: row.timestamp, sender: row.sender, phone: null, text });
@@ -3288,6 +3316,10 @@ export async function fetchListingById(listingId: string, tenantId?: string) {
   const { data, error } = await query.limit(1).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
+  // parsed_output_unified also carries requirement rows. Demand is not a
+  // listing, so a requirement id answers "not found" here rather than as
+  // inventory with a budget ceiling in the price column.
+  if (String((data as Record<string, unknown>).message_type || "").toLowerCase() === "requirement") return null;
 
   const normalized = normalizePublicListings([mapParsedRowToPublicListing(data as Record<string, unknown>)]);
   return normalized.length ? normalized[0] : null;
