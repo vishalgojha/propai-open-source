@@ -1935,6 +1935,17 @@ def _deterministic_parsed_listings(msg_text: str) -> tuple[str | None, list[dict
     """
     from deterministic_splitters import parse_chunk, parse_message
 
+    # Hiring and spam broadcasts quote salaries and say "office", so they read
+    # as rent listings to a regex. The search layer already classifies them;
+    # use the same rule here so one never becomes a card.
+    try:
+        from storage.supabase import _is_raw_spam_broadcast
+
+        if _is_raw_spam_broadcast(msg_text):
+            return None, []
+    except Exception:
+        pass
+
     pattern, items = parse_message(msg_text)
     if not pattern:
         single = parse_chunk(msg_text)
