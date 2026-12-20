@@ -68,9 +68,11 @@ def test_different_building_produces_different_hash():
     assert content_hash(a) != content_hash(b)
 
 
-def test_normalize_collapses_whitespace_but_preserves_case_and_digits():
+def test_normalize_collapses_whitespace_and_case_but_preserves_digits():
+    # Case is cosmetic for a WhatsApp repost, so it is folded into the
+    # fingerprint; digits and punctuation are not rewritten.
     out = normalize_for_hash("  2   BHK\n\nRs 45,00,000  ")
-    assert out == "2 BHK Rs 45,00,000"
+    assert out == "2 bhk rs 45,00,000"
 
 
 # ── skip filter: must NOT skip real listings ─────────────────────────

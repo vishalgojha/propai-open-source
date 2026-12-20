@@ -18,6 +18,9 @@ def test_export_values_is_private_and_source_faithful():
         "contact_number": "+919000000093",
     }]
     values = export_values(rows)
-    assert values[0][0] == "inventory_id"
+    # The first column says what kind of record the row is (market listing or
+    # private CRM card), which is why it is `record_type` and not an id.
+    assert values[0][0] == "record_type"
     assert rows[0]["contact_number"] not in values[1]
-    assert values[1][1:6] == ["Ten BKC", "Bandra East", "rent", "office", ""]
+    # record_type, source_id, title, building, location, transaction, asset
+    assert values[1][:7] == ["private_crm", "7", "Ten BKC", "Ten BKC", "Bandra East", "rent", "office"]
