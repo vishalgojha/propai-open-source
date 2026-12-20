@@ -23,13 +23,21 @@ def test_ai_domain_context_covers_indian_transaction_vocabulary():
     assert "us/uk" in context
 
 
-def test_ai_price_unit_is_not_rewritten_from_source_regex():
+def test_source_money_quote_beats_a_provider_psf_label():
+    """A provider that calls a total a PSF rate is overruled by the source.
+
+    The broker's explicit money text ("Rs 2.00 Lakhs") is a total. Trusting the
+    provider's "per_sqft" here would multiply it by the area and overstate the
+    card by exactly that factor - the failure the price guards exist for. The
+    unit stays per_sqft only when the source itself says PSF, which the next
+    test covers.
+    """
     assert _price_from_ai_and_raw({
         "amount": 200000,
         "unit": "per_sqft",
         "period": "one_time",
         "raw_price_text": "₹ 2.00 Lakhs.",
-    }) == (200000.0, "per_sqft")
+    }) == (200000.0, "abs")
 
 
 def test_explicit_psf_quote_keeps_psf_unit():
@@ -55,8 +63,10 @@ def test_source_semantics_rejects_psf_without_source_psf_marker():
     }, "3 BHK available on lease. Rent: ₹ 2.00 Lakhs per month.")
 
     assert out["listing_type"] == "rent"
-    assert out["price"]["unit"] == "per_sqft"
-    assert out["price"]["period"] == "one_time"
+    assert out["price"]["unit"] == "total"
+    # The source says "per month", so the period follows the source, not the
+    # provider's one_time.
+    assert out["price"]["period"] == "per_month"
     assert out["needs_review"] is True
 
 
@@ -73,8 +83,10 @@ def test_source_semantics_preserves_explicit_rent_psf_rate():
         "extraction_confidence": "high",
     }, "3 BHK available on lease. Rent rate ₹143 per sq.ft. per month.")
 
+    # The source says "per sq.ft." explicitly, so the PSF unit survives - and
+    # the period follows the source's "per month".
     assert out["price"]["unit"] == "per_sqft"
-    assert out["price"]["period"] == "one_time"
+    assert out["price"]["period"] == "per_month"
 
 
 def test_provider_price_without_source_quote_is_retained_for_review():

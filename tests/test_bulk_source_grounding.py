@@ -49,7 +49,7 @@ def test_dense_bulk_rows_receive_distinct_source_slices():
 
 def test_footer_company_and_person_are_quarantined_as_buildings():
     signatures = _extract_broker_signature_names(KATARA_BROADCAST)
-    assert signatures == {"katara elite estates", "prem katara"}
+    assert signatures == {"sample elite estates", "test broker"}
 
     for value in signatures:
         parsed = {"building_name": value, "validation_flags": []}
