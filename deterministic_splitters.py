@@ -602,6 +602,14 @@ def _split_inline_bold(text: str) -> list[str] | None:
         has_config = bool(re.search(r"(?i)\b\d+(?:\.\d+)?\s*(?:bhk|rk)\b", label))
         if _DECORATIVE_BOLD_RE.match(label) and not has_config:
             continue
+        # Emphasis, not a boundary: brokers bold the numbers inside a listing
+        # ("- *2880 sq ft* - *40 Cr*"). A label that is only a number and a
+        # unit never starts a new listing.
+        if re.fullmatch(
+            r"(?i)[\d.,]+\s*(?:sq\.?\s*ft|sqft|sft|cr|crore|lakh|lac|l|k|bhk|rk)?",
+            label,
+        ):
+            continue
         if len(label.split()) <= 6:
             spans.append(match)
     if len(spans) < 2:
@@ -633,13 +641,40 @@ def _split_inline_bold(text: str) -> list[str] | None:
         kept = bool(_extract_bhk(chunk) or _PRICE_RE.search(chunk) or _AREA_RE.search(chunk))
         candidates.append((chunk, kept))
     chunks = [chunk for chunk, kept in candidates if kept]
-    if len(chunks) < 2 or len(chunks) != len(prices):
+    # Each surviving chunk already carries a property anchor, so requiring one
+    # chunk per price rejected a broadcast where one listing is quoted without
+    # a price ("3 BHK 1500 sq ft - Partly furnished"). The document then
+    # degraded to a single block and every card got the full dump as its
+    # source slice.
+    if len(chunks) < 2:
         return None
 
     # A leading bold broadcast header is shared context, not a listing. Keep
     # it in every block so the extractor can retain facts such as
     # "brand new building" instead of losing them when the decorative span is
     # excluded from the boundary list above.
+    # A broadcast often ends with boilerplate that is not part of the last
+    # listing: "Kindly allow 24 hrs ... MAHARERA Regd. ... <phones>". Left in
+    # place it makes that listing's slice look like it also owns the footer,
+    # and the footer itself disappears into the last card.
+    footer_re = re.compile(
+        r"(?im)^\s*\*?\s*(?:kindly\s+allow|for\s+(?:viewings?|visits?|further\s+details)|"
+        r"maha\s*rera|client\s+business\s+profile|note\s*:)",
+    )
+    split_chunks: list[str] = []
+    for chunk in chunks:
+        match = footer_re.search(chunk)
+        if match and match.start() > 0:
+            head = chunk[:match.start()].rstrip()
+            tail = chunk[match.start():].strip()
+            if head:
+                split_chunks.append(head)
+            if tail:
+                split_chunks.append(tail)
+        else:
+            split_chunks.append(chunk)
+    chunks = split_chunks
+
     header = _GLOBAL_HEADER_RE.match(value)
     if header:
         # The first bold span is a header only when it did not open a listing
@@ -693,7 +728,13 @@ def split_message_into_chunks(text: str, preferred_pattern: str | None = None) -
         splitter = pattern_to_splitter[pattern_id]
         chunks = splitter(text) or []
         if pattern_id == PATTERN_INLINE_BOLD:
-            if len(chunks) >= 2 and len(chunks) == len(list(_PRICE_RE.finditer(text))):
+            # Every chunk already carries a property anchor (BHK, area or
+            # price), so the count is not the safety check it looks like.
+            # Requiring as many chunks as prices rejected a broadcast where one
+            # listing is quoted without a price ("3 BHK 1500 sq ft - Partly
+            # furnished"), and the whole document then degraded to one block:
+            # every card got the full dump as its source slice.
+            if len(chunks) >= 2:
                 return pattern_id, chunks
             continue
         if len(chunks) >= 2 and (
