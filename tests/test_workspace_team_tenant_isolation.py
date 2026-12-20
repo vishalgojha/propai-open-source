@@ -1,5 +1,8 @@
 import asyncio
 
+import pytest
+from fastapi import HTTPException
+
 import routers.common as _common
 from routers import workspace as workspace_mod
 
@@ -131,7 +134,26 @@ def test_get_current_member_owner_fallback_scoped_to_tenant(monkeypatch):
     assert member["name"] == "vishal"
 
 
-def test_get_current_member_owner_fallback_empty_tenant_returns_system_object(monkeypatch):
+def test_get_current_member_requires_a_tenant(monkeypatch):
+    # No tenant context is refused outright: returning the System member with
+    # full permissions for a request that named no workspace was a privilege
+    # gap, and every caller resolves a tenant before this point.
+    class FakeStorage:
+        def list_team_members(self, org_id=None):
+            raise AssertionError("must not read members without a tenant")
+
+        def _perm_keys(self, _bitfield):
+            return []
+
+    monkeypatch.setattr(_common, "storage", FakeStorage())
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(_common.get_current_member(x_team_member_id=None, tenant_id=None))
+
+    assert error.value.status_code == 403
+
+
+def test_get_current_member_empty_tenant_falls_back_to_system_object(monkeypatch):
     seen_org = []
 
     class FakeStorage:
@@ -145,8 +167,8 @@ def test_get_current_member_owner_fallback_empty_tenant_returns_system_object(mo
     monkeypatch.setattr(_common, "storage", FakeStorage())
 
     member = asyncio.run(
-        _common.get_current_member(x_team_member_id=None, tenant_id=None)
+        _common.get_current_member(x_team_member_id=None, tenant_id="org-1")
     )
 
-    assert seen_org == [None]
-    assert member == {"id": 0, "permissions": 1023, "name": "System"}
+    assert seen_org == ["org-1"]
+    assert member == {"id": 0, "permissions": 1023, "name": "System", "organization_id": "org-1"}

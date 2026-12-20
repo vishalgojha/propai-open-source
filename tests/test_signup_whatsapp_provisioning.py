@@ -62,8 +62,10 @@ def test_signup_phone_still_registers_real_number_and_directory(monkeypatch):
         {"user_metadata": {"phone": "09000000306"}}, "org-1"
     )
 
-    assert storage.connections[0]["phone_number"] == "919000000074"
-    assert storage.directory[0]["phone_number"] == "919000000074"
+    # The number typed at signup is 09000000306; the registered form is that
+    # number with the country code and without the trunk zero.
+    assert storage.connections[0]["phone_number"] == "919000000306"
+    assert storage.directory[0]["phone_number"] == "919000000306"
 
 
 def test_concurrent_signup_provisioning_creates_one_placeholder(monkeypatch):

@@ -300,7 +300,13 @@ def test_shared_prompt_uses_explicit_india_timezone(monkeypatch):
             return real_datetime(2026, 9, 11, 11, 54, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr(ai_chat_engine.datetime, "datetime", _FixedDateTime)
-    prompt = ai_chat_engine.build_system_prompt({"overview": ""})
+    import pandas as pd
+
+    # A source is a frame plus its description, which is what build_overview
+    # reads; the time line is what this test is about.
+    prompt = ai_chat_engine.build_system_prompt(
+        {"overview": {"df": pd.DataFrame(), "description": "overview"}}
+    )
     assert "05:24 PM IST" in prompt
 
 

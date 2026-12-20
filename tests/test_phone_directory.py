@@ -15,7 +15,9 @@ def test_directory_add_request_accepts_blank_optional_label():
 
 def test_list_directory_returns_frontend_count_contract(monkeypatch):
     async def allow(*_args, **_kwargs):
-        return None
+        # The route compares the resolved workspace with the path workspace, so
+        # the stub has to answer with one.
+        return "org-1"
 
     monkeypatch.setattr(directory, "_require_org_permission", allow)
     monkeypatch.setattr(directory, "_request_organization_id", allow)
@@ -81,7 +83,9 @@ def _run_delete(monkeypatch, delete_session):
         ),
     )
     try:
-        result = asyncio.run(directory.delete_directory_entry("org-1", "e1", {"id": "u"}, None))
+        # The route refuses a request whose tenant does not match the path, so
+        # the call carries the workspace it is deleting from.
+        result = asyncio.run(directory.delete_directory_entry("org-1", "e1", {"id": "u"}, "org-1"))
         return result, None, removed, calls
     except HTTPException as err:
         return None, err.status_code, removed, calls
