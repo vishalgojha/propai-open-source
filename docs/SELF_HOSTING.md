@@ -8,8 +8,11 @@ It is not the whole product. Read [What this does not do](#what-this-does-not-do
 before you plan anything on top of it.
 
 Every step below was walked by hand on a stock Linux machine against Postgres
-16 and PostgREST 12.2.3. Where something did not work the first time, the guide
-says what broke and what fixed it.
+16 and PostgREST 12.2.3, and the whole stack is now run by CI on every push to
+`main` and on every pull request: it boots the compose file, waits for
+`/health`, runs the search below, and makes a real MCP tool call. If the
+compose file breaks, that job goes red. Where something did not work the first
+time, the guide says what broke and what fixed it.
 
 ## What you need
 
