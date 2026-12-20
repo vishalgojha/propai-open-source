@@ -141,6 +141,10 @@ create table if not exists public.raw_messages (
     parent_message_id bigint,
     split_index integer default 0,
     extraction_superseded boolean default false,
+    -- Set when a group opts out; the queue skips the row and keeps it.
+    extraction_suppressed boolean not null default false,
+    -- Set when this row is an exact repost of an earlier one.
+    repeat_of_raw_message_id bigint,
     extraction_attempts integer default 0,
     extraction_last_error text,
     extraction_outcome text,
@@ -291,6 +295,35 @@ grant execute on function public.propai_run_sql(text, jsonb) to service_role;
 -- TYPED_OBSERVATION_INPUT_COLUMNS (the columns the writer sends) and the
 -- table names in _typed_route: regenerate it rather than hand-editing it.
 
+-- ── Author-content dedupe claims ─────────────────────────────────────────
+-- The extraction pipeline appoints the first raw event of an exact repost as
+-- the baseline. The claim is separate from raw_messages so a repost stays
+-- auditable without a racy read-then-write check.
+create table if not exists public.raw_message_dedupe_claims (
+    tenant_id uuid not null,
+    author_content_fingerprint text not null,
+    first_raw_message_id bigint not null,
+    created_at timestamptz not null default now(),
+    primary key (tenant_id, author_content_fingerprint)
+);
+grant select, insert, update, delete on public.raw_message_dedupe_claims to service_role;
+
+-- ── Workspace market scope ───────────────────────────────────────────────
+-- Typed extraction only runs for localities the workspace has selected; an
+-- empty selection fails closed and messages stay raw-only. The seed selects
+-- the localities the synthetic messages are written about.
+create table if not exists public.workspace_market_preferences (
+    tenant_id uuid primary key references public.organizations(id) on delete cascade,
+    primary_localities text[] not null default '{}',
+    nearby_localities text[] not null default '{}',
+    transaction_types text[] not null default array['sale', 'rent'],
+    asset_types text[] not null default array['residential', 'commercial'],
+    onboarding_completed boolean not null default true,
+    source text not null default 'explicit',
+    created_at timestamptz not null default now()
+);
+grant select, insert, update, delete on public.workspace_market_preferences to service_role;
+
 -- ── Ingest: WhatsApp connections ─────────────────────────────────────────
 -- The ingest webhook resolves a tenant from this table by broker_id and refuses
 -- the message when there is no active connection. One row is seeded for the
@@ -312,6 +345,120 @@ create unique index if not exists idx_org_whatsapp_connections_broker
     on public.org_whatsapp_connections(broker_id);
 grant select, insert, update, delete on public.org_whatsapp_connections to service_role;
 grant usage, select on sequence public.org_whatsapp_connections_id_seq to service_role;
+
+-- ── Extraction reference tables ──────────────────────────────────────────
+-- The extraction path reads these on every message: the locality resolver
+-- loads them to canonicalise a parsed locality, and broker identity resolution
+-- upserts into `brokers`. Without them the ingest route accepts a message and
+-- then fails to store a card, so they belong to the profile even though they
+-- start empty. Columns are the subset the code reads and writes; the
+-- production schema has many more.
+create table if not exists public.locality_reference (
+    id bigserial primary key,
+    sub_locality text not null,
+    parent_locality text not null default '',
+    canonical_locality text not null default '',
+    alternate_names text[] not null default '{}',
+    confidence text not null default 'verified',
+    created_at timestamptz not null default now()
+);
+create index if not exists locality_reference_sub_locality_idx
+    on public.locality_reference (lower(sub_locality));
+grant select, insert, update, delete on public.locality_reference to service_role;
+grant usage, select on sequence public.locality_reference_id_seq to service_role;
+
+create table if not exists public.buildings (
+    id bigserial primary key,
+    building_id text,
+    canonical_name text not null,
+    micro_market text,
+    canonical_micro_market_slug text,
+    address text,
+    developer text,
+    latitude double precision,
+    longitude double precision,
+    geocode_source text,
+    geocode_confidence numeric,
+    amenities text[] not null default '{}',
+    amenities_confidence numeric not null default 0,
+    observed_listings integer not null default 0,
+    status text not null default 'active',
+    tenant_id uuid,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+-- Discovery upserts on building_id, so that is the unique key.
+create unique index if not exists buildings_building_id_key
+    on public.buildings (building_id);
+create index if not exists buildings_canonical_name_idx
+    on public.buildings (lower(canonical_name));
+grant select, insert, update, delete on public.buildings to service_role;
+grant usage, select on sequence public.buildings_id_seq to service_role;
+
+create table if not exists public.building_name_aliases (
+    id bigserial primary key,
+    building_id bigint references public.buildings(id) on delete cascade,
+    alias text not null,
+    canonical_name text not null default '',
+    confidence numeric,
+    source text,
+    tenant_id uuid,
+    created_at timestamptz not null default now()
+);
+create unique index if not exists building_name_aliases_alias_key
+    on public.building_name_aliases (alias);
+grant select, insert, update, delete on public.building_name_aliases to service_role;
+grant usage, select on sequence public.building_name_aliases_id_seq to service_role;
+
+create table if not exists public.brokers (
+    id bigserial primary key,
+    identity_key text not null,
+    primary_phone text,
+    canonical_name text,
+    observation_count integer not null default 0,
+    tenant_id uuid,
+    last_seen_at timestamptz not null default now(),
+    created_at timestamptz not null default now()
+);
+create unique index if not exists brokers_identity_key_key
+    on public.brokers (identity_key);
+grant select, insert, update, delete on public.brokers to service_role;
+grant usage, select on sequence public.brokers_id_seq to service_role;
+
+-- Display names for a sender, filled by the WhatsApp client when it is running.
+create table if not exists public.whatsmeow_contacts (
+    id bigserial primary key,
+    their_jid text,
+    our_jid text,
+    redacted_phone text,
+    push_name text,
+    full_name text,
+    first_name text,
+    business_name text,
+    created_at timestamptz not null default now()
+);
+create index if not exists whatsmeow_contacts_their_jid_idx
+    on public.whatsmeow_contacts (their_jid);
+grant select, insert, update, delete on public.whatsmeow_contacts to service_role;
+grant usage, select on sequence public.whatsmeow_contacts_id_seq to service_role;
+
+-- ── Source blocks ────────────────────────────────────────────────────────
+-- The extraction path reads this on every message to drop known non-market
+-- senders. Empty by default: the self-host profile has no opinion about which
+-- groups to skip.
+create table if not exists public.system_extraction_source_blocks (
+    id bigserial primary key,
+    source_key text not null,
+    display_name text not null default '',
+    aliases text[] not null default '{}',
+    reason text not null default '',
+    active boolean not null default true,
+    created_at timestamptz not null default now()
+);
+create unique index if not exists system_extraction_source_blocks_key
+    on public.system_extraction_source_blocks (source_key);
+grant select, insert, update, delete on public.system_extraction_source_blocks to service_role;
+grant usage, select on sequence public.system_extraction_source_blocks_id_seq to service_role;
 
 -- ── Usage events ──────────────────────────────────────────────────────────
 -- The MCP server records one row per successful assistant search, so assistant

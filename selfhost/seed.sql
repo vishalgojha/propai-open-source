@@ -25,6 +25,12 @@ values
   ('11111111-1111-4111-8111-111111111111', 'propai-whatsmeow', '9000000093', 'propai-whatsmeow', true, false, 'running')
 on conflict (broker_id) do nothing;
 
+insert into public.workspace_market_preferences (tenant_id, primary_localities, nearby_localities)
+values ('11111111-1111-4111-8111-111111111111',
+        array['Bandra West','Bandra East','Khar West','Santacruz West','BKC','Bandra Kurla Complex','Mahalaxmi','Worli','Juhu','Nariman Point','Colaba','Cuffe Parade'],
+        array['Lower Parel','Prabhadevi'])
+on conflict (tenant_id) do nothing;
+
 truncate table public.raw_messages restart identity;
 
 insert into public.raw_messages (tenant_id, group_name, sender, sender_jid, sender_phone, message, message_hash, timestamp, source, is_group, message_uid, processed)
