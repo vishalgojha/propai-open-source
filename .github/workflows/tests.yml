@@ -39,3 +39,30 @@ jobs:
           modules=$(grep -v '^#' tests/ci-green.txt | grep -v '^[[:space:]]*$' | tr '\n' ' ')
           echo "Running: ${modules}"
           python -m pytest -q ${modules}
+
+  go-build:
+    name: Go build (whatsmeow ingestor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Compile check only. No phone number, no session, no pairing: nothing here
+    # talks to WhatsApp. The Go test suite is deliberately not run, because
+    # five of its tests are red for reasons this runner cannot fix (two
+    # pre-existing, three needing a Postgres on a unix socket).
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/whatsmeow-ingestor/go.mod
+          cache-dependency-path: services/whatsmeow-ingestor/go.sum
+
+      - name: Build the ingestor
+        run: cd services/whatsmeow-ingestor && go build ./...
+
+      # `go vet` on the ingestor reports pre-existing unreachable code at
+      # main.go:2253, so the ingestor gets build only. The pairing tool is a
+      # main package whose main() sits behind the `live` build tag, so vet is
+      # the check that works for it without the patched whatsmeow.
+      - name: Vet the pairing tool
+        run: cd tools/pairing-proof && go vet ./...
