@@ -18,7 +18,7 @@ class _Storage:
 def test_global_source_block_is_applied_before_extraction():
     storage = _Storage()
     rows = [("fast", 2, [
-        {"id": 10, "message": "3 BHK, Sample Realtors", "sender": "", "group_name": "g"},
+        {"id": 10, "message": "3 BHK, Gurukrupa Complex", "sender": "", "group_name": "g"},
         {"id": 11, "message": "3 BHK, another broker", "sender": "", "group_name": "g"},
     ])]
 

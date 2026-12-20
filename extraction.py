@@ -4583,6 +4583,31 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
     if ctx.get("tenant_id"):
         storage.tenant_id = ctx["tenant_id"]
 
+    # A transport/control event (revoke, edit, receipt, key change) is not a
+    # listing. The worker checks this before creating an extraction attempt;
+    # a direct webhook call must share the same boundary, otherwise an empty
+    # body runs the whole pipeline and leaves a junk card behind.
+    from message_identity import is_protocol_event
+
+    if is_protocol_event(
+        message=str(ctx.get("msg_text") or ""),
+        message_type=str(ctx.get("message_type") or ""),
+        raw_payload=ctx.get("raw_payload") or ctx.get("msg"),
+    ):
+        marker = getattr(storage, "mark_raw_protocol_event", None)
+        if callable(marker):
+            marker(raw_id)
+        else:
+            storage.mark_raw_processed(raw_id)
+        return {
+            "raw_id": raw_id,
+            "parsed_ids": [],
+            "listing_ids": [],
+            "requirement_ids": [],
+            "storage_status": "skipped",
+            "extraction_source": "protocol_event",
+        }
+
     from extraction_controls import extraction_allowed, ExtractionPaused
     if not extraction_allowed(storage, ctx.get("tenant_id"), ctx):
         return _control_denied_result(raw_id)

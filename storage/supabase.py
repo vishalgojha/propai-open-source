@@ -10347,8 +10347,12 @@ class SupabaseStorage(SupabaseStorage):
         return list(aggregates.values())
 
     def get_requirement_matches(self, requirement_id: int, limit: int = 20) -> list[dict]:
+        # `listing_type` and `listing_typed_id` are the join key to the listing
+        # rows below; without them every match was dropped and a client's match
+        # list came back empty even though matches existed.
         query = self.client.table("requirement_matches").select(
-            "requirement_typed_id,match_score,bhk_match,market_match,price_match,building_match"
+            "requirement_typed_id,listing_type,listing_typed_id,"
+            "match_score,bhk_match,market_match,price_match,building_match"
         ).eq("requirement_typed_id", int(requirement_id))
         if self._tenant_id:
             query = query.eq("tenant_id", self._tenant_id)
