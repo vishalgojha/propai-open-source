@@ -42,6 +42,93 @@ your WhatsApp channel ──> API webhook ──> raw messages (Postgres)
 | MCP server | Node + TypeScript | `apps/mcp/` |
 | Workers | Python | `extraction_worker.py`, `worker.py`, `scheduler.py`, `matching/`, `semantic_embedding_worker.py`, `building_enrichment_worker.py` |
 
+## Quickstart: clone to first search
+
+Ten minutes, no accounts, no API keys, no model. You need Docker and git.
+
+```bash
+git clone https://github.com/vishalgojha/propai-open-source
+cd propai-open-source
+docker compose up -d --build          # first build takes a few minutes
+curl -s http://localhost:8000/health  # {"status":"ok"}
+```
+
+The database starts empty, so two rows are yours to create: the WhatsApp
+connection the ingest route checks, and the market scope it uses to decide which
+localities the workspace covers. Use your own number and your own localities.
+
+```bash
+docker compose exec -T db psql -U propai -d propai <<'SQL'
+insert into public.org_whatsapp_connections
+  (organization_id, broker_id, phone_number, instance_name, is_active, self_chat_enabled, extraction_status)
+values ('11111111-1111-4111-8111-111111111111', 'propai-local', '9000000000',
+        'propai-local', true, false, 'running');
+insert into public.workspace_market_preferences
+  (tenant_id, primary_localities, nearby_localities)
+values ('11111111-1111-4111-8111-111111111111',
+        array['Bandra West','Khar West'], array['Bandra East']);
+SQL
+```
+
+Post one message and search it. This is a synthetic broadcast; use your own text.
+
+```bash
+curl -s -X POST http://localhost:8000/api/selfhost/ingest \
+  -H 'Content-Type: application/json' \
+  -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
+  -d '{"event":"messages.upsert","instance":"propai-local","data":{"broker_id":"propai-local","key":{"remoteJid":"120363000000000001@g.us","fromMe":false,"participant":"919000000001@s.whatsapp.net"},"pushName":"Local","sender":{"name":"Local","id":"919000000001@s.whatsapp.net","phone":"919000000001"},"conversationName":"Local Test Group","message":{"conversation":"*Sample Residency Alpha* - Bandra West 3 BHK - 1200 sq ft - Fully Furnished - 4.5 Cr"}}}'
+# {"status":"stored","cards":1,"extraction_source":"deterministic:inline_bold_header",...}
+
+curl -s "http://localhost:8000/api/external/v1/listings/search?q=Sample" \
+  -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
+# {"results":[{"building_name":"Sample Residency Alpha","price":45000000,...}],"count":1}
+```
+
+### Connect Claude Desktop
+
+Claude Desktop starts a local server from a JSON file and talks MCP over stdio.
+The file is `~/Library/Application Support/Claude/claude_desktop_config.json` on
+macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows, and
+`~/.config/Claude/claude_desktop_config.json` on Linux. Add this, with the
+absolute path to your clone, then quit and reopen the app:
+
+```json
+{
+  "mcpServers": {
+    "propai": {
+      "command": "docker",
+      "args": [
+        "compose",
+        "-f", "/absolute/path/to/propai-open-source/docker-compose.yml",
+        "run", "--rm", "-i", "mcp", "node", "dist/stdio.js"
+      ]
+    }
+  }
+}
+```
+
+Ask it: "search PropAI for Sample Residency". It calls `market_search` and
+answers from the card you just ingested. The stdio server takes its identity
+from the environment, which `docker-compose.yml` already sets for the `mcp`
+service; that is why the command goes through compose rather than `node`
+directly.
+
+Two things worth knowing, both from the current client documentation rather than
+from memory: Claude Desktop launches stdio servers only, so a remote server has
+to be bridged (the community `mcp-remote` does that) or added as a connector; and
+the app reads this file at startup, so quit it fully before editing.
+
+### ChatGPT
+
+ChatGPT does not start a local server. It connects to a public HTTPS MCP
+endpoint (`/mcp`, streaming HTTP or SSE) or to a private one through Secure MCP
+Tunnel, added from Plugins → **+** → **Add custom MCP server**, with OAuth, no
+authentication, or mixed. This profile has no sign-in, so its HTTP transport
+refuses tool calls and there is nothing for ChatGPT to connect to yet: use
+Claude Desktop, or any other stdio client, against the command above. Making the
+HTTP transport work behind your own proxy and auth is the piece to add if you
+need ChatGPT.
+
 ## Run it
 
 The fastest way to see it work, with no Supabase account and nothing to configure:
