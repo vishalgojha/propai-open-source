@@ -1085,7 +1085,6 @@ $function$;
 grant select on public.typed_cards to service_role;
 grant execute on function public.external_typed_card_search(uuid, text, integer, integer) to service_role;
 
-
 -- ── The views the assistant tools read ─────────────────────────────────
 -- market_search, requirement_search and listing_get read PostgREST directly
 -- (apps/mcp/src/data.ts), from these three views. Their column sets are the
@@ -1117,6 +1116,12 @@ grant execute on function public.external_typed_card_search(uuid, text, integer,
 -- A filter on a column outside the lists above is a 400 the caller can see, not
 -- an ignored filter.
 
+-- drop first: the column list changes as the tools grow, and CREATE OR
+-- REPLACE cannot add or rename a column.
+drop view if exists public.listings_unified;
+drop view if exists public.requirements_unified;
+drop view if exists public.parsed_output_unified;
+
 create or replace view public.listings_unified as
   select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
          upper(transaction_type) as intent, transaction_type,
@@ -1128,6 +1133,8 @@ create or replace view public.listings_unified as
          coalesce(locality_raw, locality_resolved, micro_market) as location_label,
          broker_name as broker_name, broker_phone as broker_phone,
          created_at, created_at as first_seen, last_seen_at as last_seen,
+         landmark_name as landmark_name, 'listing'::text as listing_source,
+         raw_message_id as representative_raw_message_id, updated_at,
          'residential_sale_listings'::text as card_table
   from public.residential_sale_listings
 union all
@@ -1141,6 +1148,8 @@ union all
          coalesce(locality_raw, locality_resolved, micro_market) as location_label,
          broker_name as broker_name, broker_phone as broker_phone,
          created_at, created_at as first_seen, last_seen_at as last_seen,
+         landmark_name as landmark_name, 'listing'::text as listing_source,
+         raw_message_id as representative_raw_message_id, updated_at,
          'residential_rent_listings'::text as card_table
   from public.residential_rent_listings
 union all
@@ -1154,6 +1163,8 @@ union all
          coalesce(locality_raw, locality_resolved, micro_market) as location_label,
          broker_name as broker_name, broker_phone as broker_phone,
          created_at, created_at as first_seen, last_seen_at as last_seen,
+         landmark_name as landmark_name, 'listing'::text as listing_source,
+         raw_message_id as representative_raw_message_id, updated_at,
          'commercial_sale_listings'::text as card_table
   from public.commercial_sale_listings
 union all
@@ -1167,6 +1178,8 @@ union all
          coalesce(locality_raw, locality_resolved, micro_market) as location_label,
          broker_name as broker_name, broker_phone as broker_phone,
          created_at, created_at as first_seen, last_seen_at as last_seen,
+         landmark_name as landmark_name, 'listing'::text as listing_source,
+         raw_message_id as representative_raw_message_id, updated_at,
          'commercial_rent_listings'::text as card_table
   from public.commercial_rent_listings;
 
@@ -1205,67 +1218,83 @@ union all
 
 create or replace view public.parsed_output_unified as
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk::text as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk::text as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_sale_listings
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk::text as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk::text as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
+         monthly_rent as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_rent_listings
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, null as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         transaction_type, null as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'total'::text as price_unit, null as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_sale_listings
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, null as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         transaction_type, null as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
+         monthly_rent as price, 'month'::text as price_unit, null as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'listing'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_rent_listings
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_sale_requirements
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.residential_rent_requirements
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_sale_requirements
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
-         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
+         total_asking_price as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
-         broker_name as broker_name, broker_phone as broker_phone, created_at
+         broker_name as broker_name, broker_phone as broker_phone, created_at,
+         'requirement'::text as message_type, null as profile_name, raw_payload as raw_payload, summary_title as summary_title
   from public.commercial_rent_requirements;
 
 grant select on public.listings_unified to service_role;
