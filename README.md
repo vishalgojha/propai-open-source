@@ -85,16 +85,16 @@ curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \
   -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
 ```
 
-Cards work the same way. Post the sample broadcast the bundled client sends, then search what it produced:
+Cards work the same way. Post a broadcast in the shape the bundled client sends (`docs/SELF_HOSTING.md` shows it field by field; the repository carries no messages), then search what it produced:
 
 ```bash
 curl -s -X POST http://localhost:8000/api/selfhost/ingest \
   -H 'Content-Type: application/json' \
   -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
-  --data-binary @selfhost/examples/broadcast.json
+  --data-binary @your-broadcast.json
 # {"status":"stored","cards":3,"extraction_source":"deterministic:inline_bold_header",...}
 
-curl -s "http://localhost:8000/api/external/v1/listings/search?q=NCPA" \
+curl -s "http://localhost:8000/api/external/v1/listings/search?q=<building>" \
   -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
 ```
 

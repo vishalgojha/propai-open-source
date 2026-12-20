@@ -61,8 +61,26 @@ curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \
 # {"results": [], "count": 0, "has_more": false}
 ```
 
-The workspace, the API key and the WhatsApp connection row come from
-`selfhost/schema.sql`; the key is the development key
+The workspace and the API key come from `selfhost/schema.sql`. The WhatsApp
+connection row and the market scope are yours and are not in the schema; create
+them once before your first ingest, with your own number and your own
+localities:
+
+```sql
+insert into public.org_whatsapp_connections
+  (organization_id, broker_id, phone_number, instance_name, is_active, self_chat_enabled, extraction_status)
+values ('11111111-1111-4111-8111-111111111111', '<broker id>', '<your whatsapp number>',
+        '<broker id>', true, false, 'running');
+
+insert into public.workspace_market_preferences
+  (tenant_id, primary_localities, nearby_localities)
+values ('11111111-1111-4111-8111-111111111111',
+        array['<locality>','<locality>'], array['<locality>']);
+```
+
+Without the first the ingest route answers `extraction_control:not_running`;
+without the second it answers `market_scope:market_scope_unconfigured` and
+stores no cards. The key is the development key
 `ppai_selfhost_local_dev_token_change_me_000000` and you should change its hash
 before anything but you can reach the stack.
 
@@ -98,20 +116,44 @@ conversation-state model.** The WhatsApp client posts its payload to
 row and no `sync_jobs` row, because there is no sync to schedule. The message is
 what happened; the card is what it said.
 
-The payload below is the shape the bundled client already posts, checked in at
-`selfhost/examples/broadcast.json`:
+The payload is the shape the bundled client posts. Nothing in this repository is
+a message, so fill it in with your own: a broadcast with two listings looks like
+this, with `<...>` standing for your values.
+
+```json
+{
+  "event": "messages.upsert",
+  "instance": "<broker id>",
+  "data": {
+    "broker_id": "<broker id>",
+    "key": {
+      "remoteJid": "<group id>@g.us",
+      "fromMe": false,
+      "participant": "<sender number>@s.whatsapp.net"
+    },
+    "pushName": "<sender name>",
+    "sender": { "name": "<sender name>", "id": "<sender number>@s.whatsapp.net", "phone": "<sender number>" },
+    "conversationName": "<group name>",
+    "message": {
+      "conversation": "<Building A> - <Locality> 3 BHK - 1200 sq ft - Fully Furnished - 4.5 Cr\n<Building B> - 2 BHK - 900 sq ft - 2.10 Cr"
+    }
+  }
+}
+```
+
+Post it, from a file of your own:
 
 ```bash
 curl -s -X POST http://localhost:8000/api/selfhost/ingest \
   -H 'Content-Type: application/json' \
   -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
-  --data-binary @selfhost/examples/broadcast.json
+  --data-binary @your-broadcast.json
 ```
 
 ```json
-{"status": "stored", "raw_id": 301, "cards": 3,
+{"status": "stored", "raw_id": 1, "cards": 2,
  "extraction_source": "deterministic:inline_bold_header",
- "storage_status": "stored", "parsed_ids": [1, 2, 3]}
+ "storage_status": "stored", "parsed_ids": [1, 2]}
 ```
 
 `cards` is the number of cards the message produced, and `extraction_source`
@@ -121,14 +163,14 @@ block produces no card for that block; a chit-chat message or a hiring ad
 produces none at all.
 
 A requirement is demand, so it becomes a requirement card and never a listing
-card. `selfhost/examples/requirement.json` is a post in that shape:
+card. The same payload shape carries it, with the text saying what a client
+wants instead of what is available:
 
-```bash
-curl -s -X POST http://localhost:8000/api/selfhost/ingest \
-  -H 'Content-Type: application/json' \
-  -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
-  --data-binary @selfhost/examples/requirement.json
-# {"status":"stored","cards":1,"extraction_source":"deterministic_requirement:single_block",...}
+```json
+{"message": {"conversation": "Requirement: 3 BHK for rent in <Locality>, budget 1.5 lakh per month"}}
+```
+```json
+{"status":"stored","cards":1,"extraction_source":"deterministic_requirement:single_block",...}
 ```
 
 That card holds the intent, BHK, budget, locality and building the post named,
@@ -136,8 +178,8 @@ and nothing it did not name: an empty field beats a guessed one. The listing
 search does not return it. `requirement_search` does, over MCP:
 
 ```
-requirement_search({ location: "Bandra West" })
-1. residential_rent — Bandra West — 3 — ? to 150000 INR
+requirement_search({ location: "<locality>" })
+1. residential_rent — <locality> — 3 — ? to <budget> INR
 ```
 
 A requirement post with no BHK, area, budget, locality or building produces no
@@ -146,14 +188,15 @@ card, because there would be nothing in it to search.
 Then search the cards, as the assistant would:
 
 ```bash
-curl -s "http://localhost:8000/api/external/v1/listings/search?q=NCPA" \
+curl -s "http://localhost:8000/api/external/v1/listings/search?q=<building>" \
   -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
 ```
 
-One card comes back: NCPA, 3 BHK, 400000000. `?q=Waterfront` returns the
-Waterfront towers card and nothing else, and no `q` returns all three. The
-search is scoped by the API key's workspace: a second workspace with its own key
-returns `count: 0` for the same queries. CI asserts that every push.
+One card comes back per building the broadcast named, each carrying that
+slice's own price and BHK; no `q` returns every card. The search is scoped by
+the API key's workspace: a second workspace with its own key returns `count: 0`
+for the same queries. CI asserts that every push, against a payload it builds
+itself, because this repository carries no messages.
 
 **One rule worth knowing if you write your own broadcast format.** A bold span
 at the start of a message is shared context and is repeated in every card only
@@ -247,10 +290,9 @@ out of the copy is row level security, the backfill inserts, triggers and the
 `parsed_output` cutover. What is kept is every column the writer sends, so a
 card never fails on a column its route does not use.
 
-`selfhost/examples/` holds two example payloads, `broadcast.json` and
-`requirement.json`, in the shape the bundled client posts. They are examples for
-the `curl` commands in this guide, not pre-loaded data: nothing is ingested
-until you post them.
+This repository carries no messages, no phone numbers and no sample payloads.
+The payload shape in [Ingest a message, then search the cards](#ingest-a-message-then-search-the-cards)
+is the whole of it: you supply the values.
 
 ## What this does not do
 

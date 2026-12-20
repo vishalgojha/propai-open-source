@@ -107,10 +107,11 @@ def search(key: str, query: str = "") -> dict:
 
 
 def create_connection_row() -> None:
-    """The ingest route needs an active, running connection row for the broker.
+    """The ingest route needs an active, running connection row and a market scope.
 
-    The schema ships no connection row, because a phone number is the
-    self-hoster's own. CI creates one here.
+    The schema ships neither, because the phone number and the localities are
+    the self-hoster's own. Without the market scope row the route answers
+    `market_scope:market_scope_unconfigured` and stores no cards.
     """
     sql = f"""
 insert into public.org_whatsapp_connections
@@ -118,12 +119,47 @@ insert into public.org_whatsapp_connections
 values ('11111111-1111-4111-8111-111111111111', '{BROKER_ID}', '{SENDER_PHONE}',
         '{BROKER_ID}', true, false, 'running')
 on conflict (broker_id) do nothing;
+insert into public.workspace_market_preferences
+  (tenant_id, primary_localities, nearby_localities)
+values ('11111111-1111-4111-8111-111111111111',
+        array['Test Nagar','Test Colony'], array['Test Extension'])
+on conflict (tenant_id) do nothing;
 """
     run_psql(sql, "could not create the connection row")
-    print("connection row created")
+    print("connection row and market scope created")
 
 
 def run_psql(sql: str, failure: str) -> None:
+    if shutil.which("docker"):
+        command = ["docker", "compose", "exec", "-T", "db", "psql", "-U", "propai", "-d", "propai",
+                   "-v", "ON_ERROR_STOP=1"]
+    else:
+        # Local rig without Docker: the same database, reached directly.
+        command = ["psql", "-h", os.environ.get("PGHOST", "127.0.0.1"),
+                   "-p", os.environ.get("PGPORT", "55432"), "-U", os.environ.get("PGUSER", "postgres"),
+                   "-d", os.environ.get("PGDATABASE", "propai"), "-v", "ON_ERROR_STOP=1"]
+    result = subprocess.run(command, input=sql, text=True, capture_output=True)
+    if result.returncode != 0:
+        fail(f"{failure}: {result.stderr.strip()[:800]}")
+
+
+def create_second_workspace() -> None:
+    """A second organization with its own key, so scoping is checked, not assumed."""
+    key_hash = hashlib.sha256(WORKSPACE_TWO_KEY.encode("utf-8")).hexdigest()
+    sql = f"""
+insert into auth.users (id, email) values ('{WORKSPACE_TWO_USER}', 'second@example.invalid')
+  on conflict (id) do nothing;
+insert into public.organizations (id, name) values ('{WORKSPACE_TWO_ID}', 'Second workspace')
+  on conflict (id) do nothing;
+insert into public.organization_members (organization_id, user_id, role, is_active)
+  values ('{WORKSPACE_TWO_ID}', '{WORKSPACE_TWO_USER}', 'owner', true) on conflict do nothing;
+insert into public.external_agent_api_keys
+  (id, tenant_id, created_by, label, key_prefix, key_hash, scopes)
+  values ('{WORKSPACE_TWO_KEY_ID}', '{WORKSPACE_TWO_ID}', '{WORKSPACE_TWO_USER}', 'Second key',
+          'ppai_', '{key_hash}',
+          array['raw_messages:read','inventory:read','requirements:read','matches:read'])
+  on conflict (id) do nothing;
+"""
     run_psql(sql, "could not create the second workspace")
     print("second workspace created")
 

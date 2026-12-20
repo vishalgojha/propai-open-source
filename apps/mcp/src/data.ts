@@ -831,6 +831,24 @@ export function excludeRequirementSources<T extends { id?: unknown }>(rows: T[],
   return rows.filter((row) => !requirementIds.has(Number(row.id)));
 }
 
+// A raw message that already has typed listing cards is inventory that has
+// already been read. The source-backed path re-parses raw text, so without this
+// it re-reads the same broadcast and offers every card a second time under a
+// cluster id, and a search returns the same listing twice.
+export async function typedListingRawMessageIds(tenantId: string): Promise<Set<number>> {
+  const { data, error } = await supabase
+    .from("listings_unified")
+    .select("raw_message_id")
+    .eq("tenant_id", tenantId)
+    .limit(5000);
+  if (error) throw new Error(error.message);
+  return new Set(
+    (data || [])
+      .map((row: { raw_message_id?: unknown }) => Number(row.raw_message_id))
+      .filter((id) => Number.isFinite(id)),
+  );
+}
+
 export async function requirementRawMessageIds(tenantId: string): Promise<Set<number>> {
   const { data, error } = await supabase
     .from("requirements_unified")
@@ -884,7 +902,10 @@ export async function searchSourceBackedListings(input: {
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   const demandIds = await requirementRawMessageIds(input.tenantId);
-  const candidates = excludeRequirementSources(data || [], demandIds);
+  const typedIds = await typedListingRawMessageIds(input.tenantId);
+  const candidates = excludeRequirementSources(data || [], demandIds).filter(
+    (row: { id?: unknown }) => !typedIds.has(Number(row.id)),
+  );
   const queryTerms = String(input.query || "").toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 3);
   const parsed = candidates.flatMap((row: any) => {
     const text = String(row.message || "");
