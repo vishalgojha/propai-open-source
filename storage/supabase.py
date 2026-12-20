@@ -2960,6 +2960,19 @@ def _apply_structured_locality_decision(data: dict, ai: dict, resolver, source_t
 
 
 class SupabaseStorage(Storage):
+    # Class-level defaults for the in-process caches. Each is set again in
+    # __init__, but an instance built without it (a test double, a migration
+    # helper, a mock) otherwise raises AttributeError on the first read instead
+    # of behaving like an empty cache.
+    _cached_market_feed_window = None
+    _locality_reference_cache = None
+    _market_feed_window_cache = None
+    _market_quality_counts_cache = None
+    _market_reference_cache = None
+    _observability_cache = None
+    _semantic_status_cache = None
+    _stats_cache = None
+    _super_admin_cache = None
     """Postgres/Supabase backend implementing the Storage interface."""
 
     def __init__(
@@ -3032,7 +3045,7 @@ class SupabaseStorage(Storage):
 
     @property
     def tenant_id(self) -> str | None:
-        return get_tenant_id() or self.__tenant_id_fallback
+        return get_tenant_id() or getattr(self, "_SupabaseStorage__tenant_id_fallback", None)
 
     @tenant_id.setter
     def tenant_id(self, value: str | None):
@@ -7366,7 +7379,9 @@ class SupabaseStorage(Storage):
         # time out after the visible cards had already loaded.
         cache_key = (result_type, asset_type, intent, tuple(market_localities) if market_localities else None, tenant_id, bool(include_raw_unparsed), bool(include_spam), since_ts)
         now = time.monotonic()
-        cached = self._market_quality_counts_cache
+        # An instance built without __init__ (a mock, a migration helper)
+        # has no cache attribute; read it defensively rather than raising.
+        cached = getattr(self, "_market_quality_counts_cache", None)
         if cached and cached[0] == cache_key and now - cached[1][0] < 60:
             return cached[1][1]
         sample_limit = 500

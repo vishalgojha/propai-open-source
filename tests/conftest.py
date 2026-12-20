@@ -46,9 +46,9 @@ def _opens_a_postgres_connection(path: Path) -> bool:
         source = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    if "psycopg" not in source:
-        return False
-    return ".connect(" in source or "connect(**" in source
+    # Any module that imports a Postgres driver is a database test: they either
+    # open a connection directly or go through a shared helper that does.
+    return "import psycopg" in source or "from psycopg" in source
 
 
 def _needs_live_db(path: Path) -> bool:

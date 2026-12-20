@@ -106,7 +106,7 @@ _stub_module(
     Query=_Query,
     Request=_Request,
 )
-_stub_module("fastapi.responses", JSONResponse=_Response, PlainTextResponse=_Response)
+_stub_module("fastapi.responses", Response=_Response, JSONResponse=_Response, PlainTextResponse=_Response)
 _stub_module("pydantic", BaseModel=_BaseModel, Field=_Field)
 _stub_module("domain_glossary", build_ai_domain_context=lambda *a, **k: "")
 _stub_module(
