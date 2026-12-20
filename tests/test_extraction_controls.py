@@ -79,3 +79,121 @@ def test_storage_control_requires_a_running_active_connection():
 
     storage = type("Storage", (), {"client": Client()})()
     assert SupabaseStorage.is_extraction_allowed_for_tenant(storage, "tenant-a") is False
+
+
+# ── The source gate itself ────────────────────────────────────────────────
+# The gate is the thing that decides whether a raw message may be extracted.
+# It allows a tenant whose one matching connection is active and running, and
+# refuses everything else. These cases pin the gate, not its caller: the
+# self-host ingest bug was a caller passing the wrong instance, and the gate
+# was right to refuse.
+
+class _FakeQuery:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def eq(self, *_args, **_kwargs):
+        return self
+
+    def execute(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(data=list(self._rows))
+
+
+class _FakeClient:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def table(self, name):
+        assert name == "org_whatsapp_connections"
+        return _FakeQuery(self._rows)
+
+
+def _gate(rows):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(client=_FakeClient(rows))
+
+
+def _connection(**overrides):
+    row = {
+        "id": 1,
+        "broker_id": "propai-whatsmeow",
+        "instance_name": "propai-whatsmeow",
+        "is_active": True,
+        "extraction_status": "running",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_gate_allows_a_tenant_with_one_active_running_connection():
+    storage = _gate([_connection()])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="propai-whatsmeow"
+    ) is True
+
+
+def test_gate_refuses_a_connection_that_is_not_running():
+    storage = _gate([_connection(extraction_status="paused")])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="propai-whatsmeow"
+    ) is False
+
+
+def test_gate_refuses_an_inactive_connection():
+    storage = _gate([_connection(is_active=False)])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="propai-whatsmeow"
+    ) is False
+
+
+def test_gate_refuses_a_tenant_with_no_connection():
+    storage = _gate([])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="propai-whatsmeow"
+    ) is False
+
+
+def test_gate_refuses_a_row_that_names_a_different_phone():
+    """A row naming another instance is a conflict, not a match."""
+    storage = _gate([_connection()])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="919000000097"
+    ) is False
+
+
+def test_gate_refuses_two_connections_for_one_broker():
+    storage = _gate([_connection(), _connection(id=2, instance_name="second-instance")])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="propai-whatsmeow"
+    ) is False
+
+
+def test_gate_refuses_without_a_tenant_or_a_source():
+    storage = _gate([_connection()])
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(storage, "", broker_id="propai-whatsmeow") is False
+    assert SupabaseStorage.is_extraction_allowed_for_source(storage, "tenant-a") is False
+
+
+def test_gate_refuses_when_the_connection_lookup_fails():
+    class _BrokenClient:
+        def table(self, _name):
+            raise RuntimeError("control plane unavailable")
+
+    from types import SimpleNamespace
+
+    assert SupabaseStorage.is_extraction_allowed_for_source(
+        SimpleNamespace(client=_BrokenClient()), "tenant-a", broker_id="propai-whatsmeow"
+    ) is False
