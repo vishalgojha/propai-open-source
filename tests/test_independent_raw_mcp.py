@@ -1,7 +1,16 @@
 """Candidate MCP (default-on shared read) against real PG, exact wrapper path."""
 import os,json,subprocess,sys,shutil
 from pathlib import Path
+import pytest
 from tests.test_independent_raw_sharing import db,seeded,grant,message
+
+# This module reads the private production migrations and drives the candidate
+# MCP app from a local checkout, over a live Postgres. None of those ship here,
+# so it skips with that reason rather than erroring for a reader without them.
+pytestmark = pytest.mark.skip(
+    reason="needs the private production migrations (supabase/migrations), a live "
+           "Postgres and the candidate MCP app checkout (MARKET_MCP_DIR); not in this release"
+)
 
 
 def test_independent_raw_source_to_zero_phone_reader_through_actual_mcp(seeded):

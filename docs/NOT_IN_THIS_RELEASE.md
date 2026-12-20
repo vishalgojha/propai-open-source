@@ -12,6 +12,9 @@ line per thing, so a reader does not have to guess which they are looking at.
   repository's. The guide gives the two inserts a self-hoster needs.
 - **The private schema dump fixture** (`tests/fixtures/live_schema_meta_20261130.txt`).
   The two account-deletion modules that read it skip with that reason.
+- **The candidate MCP shared-read check.** `tests/test_independent_raw_mcp.py` drives
+  the candidate MCP app over a live Postgres using the private migrations, so it
+  skips with that reason.
 - **The seeded production dataset.** `tests/test_audit_endpoints.py` asserts over
   named buildings and their occurrence counts; this release ships no data, so the
   module skips with that reason.
@@ -25,6 +28,10 @@ line per thing, so a reader does not have to guess which they are looking at.
   MCP. Its persistence test is gone with it.
 - **The retired agent surfaces.** `routers.social_flow._openclaw_agent_config` is
   gone with them; `tests/test_social_flow_openclaw.py` skips with that reason.
+- **WhatsApp Business API direct messages as an ingestion source.** The WABA
+  webhook answers and records the event, then ignores the message: brokers
+  submit listings and requirements through the app or MCP, not as DMs to a
+  business number. The storage path below that decision is unreachable.
 - **Parts of the Go ingest client.** `services/whatsmeow-ingestor/dm_capture.go`
   is not in the tree, so the three tests that read it skip with that reason.
 - **Background workers and embeddings.** No extraction workers, no pgvector data,
