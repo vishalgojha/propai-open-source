@@ -1,7 +1,5 @@
 # PropAI
 
-[![Self-host stack](https://github.com/vishalgojha/propai-open-source/actions/workflows/selfhost.yml/badge.svg)](https://github.com/vishalgojha/propai-open-source/actions/workflows/selfhost.yml)
-
 PropAI is a search engine for WhatsApp broker groups. It captures property messages from real-estate groups, parses them into structured listings and requirements, and makes the whole pool searchable — by locality, BHK, budget, furnishing, building — through a web app and an API that an AI assistant can call.
 
 It was built for the Mumbai resale and rental market, where brokers post inventory and requirements into dozens of WhatsApp groups a day and everything is lost in scroll.
@@ -69,7 +67,6 @@ To deploy on a fresh server instead, see [`docs/DEPLOY_HETZNER.md`](docs/DEPLOY_
 ## What was verified
 
 - Python: the whole tree compiles (`python3 -m compileall`). The five modules that exercise extraction, titles and storage without a database pass: `test_dm_privacy`, `test_lead_ingestion`, `test_requirement_regressions`, `test_supabase_storage_regression` and `test_typed_extraction_pipeline`, 136 tests in all.
-- CI boots the whole compose stack on every push and on every pull request, waits for `/health`, runs a real search through the API, runs a real `raw_message_search` through the MCP server, and fails the job if either returns nothing (`.github/workflows/selfhost.yml`). That badge at the top of this file is that job.
 - The wider suite is not green: 128 tests fail across 49 other modules, and 142 more need a live Postgres and cannot run without one. Those are known and unfixed, so read the tests as partial coverage rather than a green build.
 - Earlier in the project, on a tree that differs from this one only in sanitised names and placeholders: `pip install -r requirements.txt` on Python 3.11/3.12, the API serving `/health`, `/docs` and OpenAPI with placeholder configuration, and both Next apps building with `next build`.
 - The schema is 400+ Supabase migrations and expects a real Supabase project (auth, storage, pgvector, pg_trgm), not a bare Postgres.
