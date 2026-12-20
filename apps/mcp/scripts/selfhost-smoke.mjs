@@ -95,20 +95,32 @@ if (/150000|residential_rent|Requirement:/i.test(demandInMarket.text)) {
 }
 console.log("market_search does not return the requirement post");
 
-// ── one listing, in full ────────────────────────────────────────────────────
+// ── every card the search showed resolves to that same card ─────────────────
+// A broadcast carries several listings, and each card's id has to name its own
+// slice. If the id resolves to a different card, a client that follows it acts
+// on the wrong property.
 const rows = market.structured.results || [];
-const listingId = rows[0]?.source_message_id || rows[0]?.id || rows[0]?.listing_id;
-if (!listingId) {
-  fail(`market_search returned no listing id to fetch: ${JSON.stringify(market.structured).slice(0, 500)}`);
+if (!rows.length) fail(`market_search returned no rows to fetch: ${JSON.stringify(market.structured).slice(0, 500)}`);
+const seenIds = new Set();
+for (const row of rows) {
+  const listingId = String(row.source_message_id || row.id || row.listing_id || "");
+  if (!listingId) fail(`a market_search row has no id: ${JSON.stringify(row).slice(0, 400)}`);
+  if (seenIds.has(listingId)) fail(`two cards of one broadcast share the id ${listingId}`);
+  seenIds.add(listingId);
+  const single = await call(workspaceOne, "listing_get", { listing_id: listingId });
+  if (/not found/i.test(single.text)) {
+    fail(`listing_get could not fetch ${listingId}, which market_search just returned: ${single.text.slice(0, 500)}`);
+  }
+  if (/last seen date unavailable/i.test(single.text)) {
+    fail(`listing_get(${listingId}) has no last-seen date: ${single.text.slice(0, 500)}`);
+  }
+  const shownPrice = String(row.price_formatted || "");
+  if (shownPrice && !single.text.includes(shownPrice)) {
+    fail(`market_search showed ${listingId} at ${shownPrice} but listing_get says: ${single.text.slice(0, 500)}`);
+  }
+  console.log(`listing_get(${listingId}): ${single.text.split("\n")[0]}`);
 }
-const single = await call(workspaceOne, "listing_get", { listing_id: String(listingId) });
-if (/not found/i.test(single.text)) {
-  fail(`listing_get could not fetch ${listingId}: ${single.text.slice(0, 500)}`);
-}
-if (/last seen date unavailable/i.test(single.text)) {
-  fail(`listing_get(${listingId}) has no last-seen date: ${single.text.slice(0, 500)}`);
-}
-console.log(`listing_get(${listingId}): ${single.text.split("\n")[0]}`);
+const listingId = [...seenIds][0];
 
 await workspaceOne.close();
 

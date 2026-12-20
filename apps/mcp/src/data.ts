@@ -126,11 +126,14 @@ function inferListingTypeFromListing(row: Record<string, unknown>) {
   return "listing";
 }
 
-function mapListingRowToPublicListing(row: Record<string, unknown>): PublicListing {
+function mapListingRowToPublicListing(row: Record<string, unknown>, options: { allowTextFallback?: boolean } = {}): PublicListing {
   const listingType = inferListingTypeFromListing(row);
   const sourceText = firstString(row.raw_message, row.description);
   const locality = firstString(row.micro_market, row.location_label, row.landmark_name);
   const title = firstString(row.building_name, row.location_label, row.micro_market);
+  // A row that came from a message carrying several listings must not borrow a
+  // field from a sibling slice by reading the whole message text.
+  const allowText = options.allowTextFallback !== false;
   const sourceMessageId = [
     row.latest_raw_message_id,
     row.representative_raw_message_id,
@@ -139,19 +142,23 @@ function mapListingRowToPublicListing(row: Record<string, unknown>): PublicListi
     ? String([row.latest_raw_message_id, row.representative_raw_message_id, row.id]
       .find((value) => value != null && String(value).trim()))
     : "listing";
+  // The slice index belongs in the id: every card of a three-listing broadcast
+  // used to come back as "<raw>:0", so market_search showed one card under an
+  // id that listing_get resolved to a different card of the same message.
+  const sliceIndex = Number.isFinite(Number(row.listing_index)) ? Number(row.listing_index) : 0;
 
   return {
-    source_message_id: `${sourceMessageId}:0`,
+    source_message_id: `${sourceMessageId}:${sliceIndex}`,
     source_group_name: null,
     listing_type: listingType,
     area: firstString(row.location_label, row.micro_market, row.landmark_name),
     sub_area: locality,
     location: locality,
-    price: normalizeParsedPrice(row.price, row.price_unit) ?? parsePriceFromText(sourceText),
+    price: normalizeParsedPrice(row.price, row.price_unit) ?? (allowText ? parsePriceFromText(sourceText) : null),
     price_type: firstString(row.price_unit),
-    size_sqft: toNumber(row.area_sqft) ?? parseAreaFromText(sourceText),
+    size_sqft: toNumber(row.area_sqft) ?? (allowText ? parseAreaFromText(sourceText) : null),
     furnishing: firstString(row.furnishing),
-    bhk: parseBhk(row.bhk) ?? parseBhkFromText(sourceText),
+    bhk: parseBhk(row.bhk) ?? (allowText ? parseBhkFromText(sourceText) : null),
     property_type: firstString(row.property_type, row.transaction_type),
     title,
     description: sourceText,
@@ -588,7 +595,7 @@ async function fetchListingTableRows(limit: number, since?: string, filters?: {
   const perTableLimit = Math.max(10, Math.ceil(limit / Math.max(specs.length, 1)) * 2);
   const responses = await Promise.all(specs.map(async (spec) => {
     const columns = [
-      "id,raw_message_id,tenant_id,building_name,locality_raw,locality_resolved,micro_market,landmark_name,broker_name,broker_phone,summary_title,normalized_message,raw_payload,created_at,updated_at",
+      "id,raw_message_id,listing_index,tenant_id,building_name,locality_raw,locality_resolved,micro_market,landmark_name,broker_name,broker_phone,summary_title,normalized_message,raw_payload,created_at,updated_at",
       spec.price,
       spec.area,
       spec.furnishing,
@@ -642,10 +649,27 @@ async function fetchListingTableRows(limit: number, since?: string, filters?: {
       for (const row of rawResult.data || []) rawMap.set(Number(row.id), String(row.message || ""));
     }
   }
-  return rows.map((row) => ({
+  return mapListingTableRowsToPublicListings(rows.map((row) => ({
     ...row,
     raw_message: rawMap.get(Number(row.latest_raw_message_id || row.representative_raw_message_id || 0)) || null,
-  })).map(mapListingRowToPublicListing);
+  })));
+}
+
+// One raw message can carry several listings, and each card must keep its own
+// slice's name, price, BHK and area. The typed tables already store one row per
+// slice with its own listing_index, so the id carries that index and a card
+// with a missing field stays missing instead of borrowing a sibling's value
+// from the message text.
+export function mapListingTableRowsToPublicListings(rows: Array<Record<string, unknown>>): PublicListing[] {
+  const slicesPerMessage = new Map<string, number>();
+  for (const row of rows) {
+    const key = String(row.latest_raw_message_id ?? row.representative_raw_message_id ?? "");
+    if (key) slicesPerMessage.set(key, (slicesPerMessage.get(key) || 0) + 1);
+  }
+  return rows.map((row) => {
+    const key = String(row.latest_raw_message_id ?? row.representative_raw_message_id ?? "");
+    return mapListingRowToPublicListing(row, { allowTextFallback: (slicesPerMessage.get(key) || 1) <= 1 });
+  });
 }
 
 export async function logToolCall(
