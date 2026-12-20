@@ -303,7 +303,9 @@ create table if not exists public.org_whatsapp_connections (
     instance_name text not null default '',
     is_active boolean not null default true,
     self_chat_enabled boolean not null default false,
-    extraction_status text not null default 'active',
+    -- 'running' is the value the extraction consent gate accepts; anything
+    -- else leaves the source queued and unextracted.
+    extraction_status text not null default 'running',
     created_at timestamptz not null default now()
 );
 create unique index if not exists idx_org_whatsapp_connections_broker

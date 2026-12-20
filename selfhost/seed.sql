@@ -22,7 +22,7 @@ on conflict (id) do nothing;
 insert into public.org_whatsapp_connections
   (organization_id, broker_id, phone_number, instance_name, is_active, self_chat_enabled, extraction_status)
 values
-  ('11111111-1111-4111-8111-111111111111', 'propai-whatsmeow', '9000000093', 'propai-whatsmeow', true, false, 'active')
+  ('11111111-1111-4111-8111-111111111111', 'propai-whatsmeow', '9000000093', 'propai-whatsmeow', true, false, 'running')
 on conflict (broker_id) do nothing;
 
 truncate table public.raw_messages restart identity;

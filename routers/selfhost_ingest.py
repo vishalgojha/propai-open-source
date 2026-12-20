@@ -141,10 +141,26 @@ async def selfhost_ingest(request: Request):
             "message_uid": message_uid,
             "message_id": message_uid,
             "tenant_id": tenant_id,
+            # The extraction consent gate reads the source identity from the
+            # context and refuses a row it cannot attribute. The webhook path
+            # carries broker_id the same way; a self-host row that omitted it
+            # was denied as "no source", not because consent was missing.
+            "broker_id": broker_id,
+            "raw_payload": body,
             "msg": data.get("message", {}),
         }, storage=storage)
         cards = len(result.get("parsed_ids") or [])
     except Exception as exc:
         return {"status": "stored", "raw_id": raw_id, "cards": 0, "extraction_error": str(exc)}
 
-    return {"status": "stored", "raw_id": raw_id, "cards": cards}
+    # The extraction verdict belongs in the response: on a profile with no
+    # model and no workers, "stored but nothing extracted" has to be visible
+    # to whoever posted the message, not buried in a log.
+    return {
+        "status": "stored",
+        "raw_id": raw_id,
+        "cards": cards,
+        "extraction_source": result.get("extraction_source"),
+        "storage_status": result.get("storage_status"),
+        "parsed_ids": result.get("parsed_ids") or [],
+    }
