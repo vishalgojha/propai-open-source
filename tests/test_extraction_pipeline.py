@@ -887,13 +887,13 @@ def test_multi_listing_post_uses_one_ai_result_per_option(monkeypatch):
             "listing_type": "rent", "property_category": "residential", "bhk": 2,
             "carpet_area_sqft": 700, "price": {"amount": 100000, "unit": "total", "period": "per_month"},
             "locality": {"raw_mention": "Turner Road", "resolved_locality": "Bandra West", "confidence": "high"},
-            "furnishing_status": "fully_furnished", "title": "Option 1", "extraction_confidence": "high",
+            "furnishing_status": "fully_furnished", "title": "2 BHK fully furnished on Turner Road", "extraction_confidence": "high",
         },
         {
             "listing_type": "rent", "property_category": "residential", "bhk": 2,
             "carpet_area_sqft": 800, "price": {"amount": 160000, "unit": "total", "period": "per_month"},
             "locality": {"raw_mention": "Waterfield Road", "resolved_locality": "Bandra West", "confidence": "high"},
-            "furnishing_status": "fully_furnished", "title": "Option 2", "extraction_confidence": "high",
+            "furnishing_status": "fully_furnished", "title": "2 BHK fully furnished on Waterfield Road", "extraction_confidence": "high",
         },
     ]
 
@@ -909,7 +909,9 @@ def test_multi_listing_post_uses_one_ai_result_per_option(monkeypatch):
     monkeypatch.setattr(app, "_parsed_source_text", lambda item, fallback: item["raw_payload"]["full_text"] or fallback)
     monkeypatch.setattr(app, "_demote_weak_property_parse", lambda item, _text: item)
     monkeypatch.setattr(app, "_parsed_has_market_anchor", lambda *_args: True)
-    monkeypatch.setattr(app, "generate_summary_title", lambda parsed, *_args: parsed["raw_payload"]["full_text"])
+    # No generate_summary_title stub here: a two-option message is a multi-unit
+    # source, and _source_grounded_title forces the deterministic title for
+    # those, so the titles below are the product's own output.
     monkeypatch.setattr(extraction, "get_bus", lambda: SimpleNamespace(publish=lambda *_args: None))
 
     extraction.process_raw_message(
@@ -930,11 +932,17 @@ def test_multi_listing_post_uses_one_ai_result_per_option(monkeypatch):
 
     assert [row.listing_index for row in storage.saved] == [0, 1]
     assert [row.price for row in storage.saved] == [100000.0, 160000.0]
-    assert [row.summary_title for row in storage.saved] == ["Option 1", "Option 2"]
-    assert [json.loads(row.raw_payload)["full_text"] for row in storage.saved] == [
-        "Option 1\nOption 2",
-        "Option 1\nOption 2",
-    ]
+    # The model's own labels ("Option 1", "Option 2") never become the card
+    # title for a multi-unit message: _source_grounded_title drops the model
+    # title and builds one from the row's own fields.
+    assert all(row.summary_title and "Option" not in row.summary_title for row in storage.saved)
+    assert [row.summary_title for row in storage.saved][0] != [row.summary_title for row in storage.saved][1]
+    # Every item keeps the untouched source, not its own slice.
+    full_source = (
+        "2 BHK fully furnished on Turner Road, 700 sqft, 1 lakh per month\n"
+        "2 BHK fully furnished on Waterfield Road, 800 sqft, 1.6 lakh per month"
+    )
+    assert [json.loads(row.raw_payload)["full_text"] for row in storage.saved] == [full_source, full_source]
 
 
 def test_numbered_rental_inventory_is_handled_deterministically(monkeypatch):
