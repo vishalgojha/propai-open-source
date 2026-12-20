@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,13 @@ def _repo_search(term: str) -> dict[str, Any]:
         return {"status": "error", "error": "term is required"}
     root = Path(__file__).resolve().parents[1]
     files = ["app.py", "routers", "services", "storage", "docs/DATA_QUALITY.md", "architecture.md", "deploy/coolify"]
-    result = subprocess.run(["rg", "-n", "-S", "--max-count", "20", "--fixed-strings", term, *files], cwd=root, capture_output=True, text=True, timeout=4, check=False)
+    # ripgrep is not on every host (a slim CI image has no `rg`), so fall back
+    # to grep rather than turning a search into a crash.
+    if shutil.which("rg"):
+        command = ["rg", "-n", "-S", "--max-count", "20", "--fixed-strings", term, *files]
+    else:
+        command = ["grep", "-rn", "-F", "-m", "20", "--", term, *files]
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=4, check=False)
     return {"status": "ok", "term": term, "matches": result.stdout.splitlines()[:20]}
 
 
