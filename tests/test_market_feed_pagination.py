@@ -13,9 +13,14 @@ def test_market_feed_page_respects_requested_page_and_marks_sampled_total():
     result = storage.get_market_items_feed_page(limit=2, offset=3)
 
     assert [item["id"] for item in result["items"]] == [3, 4]
-    assert result["total"] == 5
+    # `total` is the size of the bounded sample the page was sliced from, and
+    # `total_scope` says so; it is deliberately not a claim about the whole pool.
+    assert result["total"] == 250
     assert result["total_scope"] == "bounded_recent_market_sample"
-    assert calls["limit"] == 5
+    # The feed is read as one rounded window (250 rows) and the page is sliced
+    # out of it, so a paging session pays for the fan-out at most twice instead
+    # of once per page. The page contents above are what the caller sees.
+    assert calls["limit"] == 250
     assert calls["offset"] == 0
 
 

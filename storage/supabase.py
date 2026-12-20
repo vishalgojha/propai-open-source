@@ -3922,6 +3922,8 @@ class SupabaseStorage(Storage):
 
     def is_super_admin(self, user_id: str) -> bool:
         now = time.monotonic()
+        if getattr(self, "_super_admin_cache", None) is None:
+            self._super_admin_cache = {}
         cached_at = self._super_admin_cache.get(str(user_id))
         if cached_at is not None and now - cached_at < 60:
             return True
@@ -12033,6 +12035,8 @@ class SupabaseStorage(SupabaseStorage):
         # callers serving a tenant must pass the scope explicitly.
         tenant_id = tenant_id or self.tenant_id
         cache_key = tenant_id or "__all__"
+        if getattr(self, "_stats_cache", None) is None:
+            self._stats_cache = {}
         cached = self._stats_cache.get(cache_key)
         now = time.monotonic()
         # Connections, WhatsWow and the sidebar ask for these same counts in
@@ -13371,6 +13375,8 @@ class SupabaseStorage(SupabaseStorage):
         """
         tier = _MARKET_FEED_WINDOW_MAX if required > _MARKET_FEED_WINDOW_MAX // 2 else _MARKET_FEED_WINDOW_MAX // 2
         now = time.monotonic()
+        if getattr(self, "_market_feed_window_cache", None) is None:
+            self._market_feed_window_cache = {}
         entry = self._market_feed_window_cache.get(cache_key)
         if entry and now - entry[0] < _MARKET_FEED_WINDOW_TTL_SECONDS and entry[1] >= tier:
             return entry[2]

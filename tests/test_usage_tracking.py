@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import pytest
+from services.api_errors import ApiError
 from fastapi import HTTPException
 
 import routers.ai_chat as ai_chat
@@ -160,6 +161,9 @@ def test_assistant_origin_bogus_header_stays_unlabeled(monkeypatch, header):
 def _raising_storage():
     client = mock.Mock()
     client.table.side_effect = RuntimeError("storage down")
+    # The raw search goes through an RPC; a Mock there returns a Mock, which the
+    # route then tries to measure, so the fake has to fail where the route reads.
+    client.rpc.side_effect = RuntimeError("storage down")
     storage = mock.Mock()
     storage.client = client
     storage.get_shared_market_listings.side_effect = RuntimeError("storage down")
@@ -170,11 +174,14 @@ def test_raw_message_search_records_then_tolerates_failure_failure_not_counted(m
     calls = _capture(monkeypatch)
     monkeypatch.setattr(external_agent, "storage", _raising_storage())
     key = {"tenant_id": "t1", "id": "k1", "scopes": ["raw_messages:read"]}
-    with pytest.raises(RuntimeError):
+    # A storage failure is answered as a 503 the caller can read, not as a
+    # bare RuntimeError; either way nothing is recorded as a successful search.
+    with pytest.raises(ApiError) as excinfo:
         asyncio.run(external_agent.external_raw_message_search(
             q="x", scope="groups", since="", until="", limit=25, offset=0,
             key=key, x_propai_initiator=None,
         ))
+    assert excinfo.value.status_code == 503
     assert calls == []
 
 
@@ -182,11 +189,12 @@ def test_raw_message_search_automation_header_failure_not_counted(monkeypatch):
     calls = _capture(monkeypatch)
     monkeypatch.setattr(external_agent, "storage", _raising_storage())
     key = {"tenant_id": "t1", "id": "k1", "scopes": ["raw_messages:read"]}
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ApiError) as excinfo:
         asyncio.run(external_agent.external_raw_message_search(
             q="x", scope="groups", since="", until="", limit=25, offset=0,
             key=key, x_propai_initiator="automation",
         ))
+    assert excinfo.value.status_code == 503
     assert calls == []
 
 
