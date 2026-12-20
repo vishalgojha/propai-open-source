@@ -292,8 +292,10 @@ _PREMIUM_MODEL_HINTS = (
 def _extraction_provider_priority(provider: dict) -> int:
     """Sort key used to order extraction providers cheap-first.
 
-    Tier 0 = pinned/preferred cheap model, tier 1 = any other non-premium
-    model, tier 2 = premium escalation.  The sort is stable, so within a
+    The pinned model (``EXTRACTION_MODEL``) always sorts first, so an operator
+    who names a model gets that model tried before anything else. The named
+    in-house providers follow in cost order, then any other non-premium model,
+    then the premium escalation models last. The sort is stable, so within a
     tier the original chain order is preserved and round-robin still
     distributes load evenly across equal-cost providers.
     """
@@ -310,7 +312,10 @@ def _extraction_provider_priority(provider: dict) -> int:
     if name == "extraction-doubleword":
         return 2
     if _EXTRACTION_MODEL and _EXTRACTION_MODEL in model:
-        return 3
+        # A pinned model outranks every named provider. It used to share the
+        # generic tier, so pinning EXTRACTION_MODEL had no effect at all when
+        # the chain also carried a named provider.
+        return -1
     if any(hint in model for hint in _PREMIUM_MODEL_HINTS):
         return 4
     return 3 if _EXTRACTION_FALLBACK_ORDER else (1 if _EXTRACTION_MODEL else 0)

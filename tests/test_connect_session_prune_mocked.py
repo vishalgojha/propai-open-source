@@ -289,9 +289,21 @@ def _session_row(**overrides):
 
 @pytest.fixture(autouse=True)
 def clean_db():
+    # Bind the fake storage for every test in this module rather than relying on
+    # the import-time stub. When another module has already imported
+    # ``routers.external_agent``, this import returns that module with its real
+    # storage attached, the prune raises, and the broad except inside it hides
+    # the failure - so the suite went red only in a full run. Restore the real
+    # object afterwards so this fake does not leak either.
     FAKE_DB.clear()
-    yield
-    FAKE_DB.clear()
+    original_storage = getattr(ea, "storage", None)
+    ea.storage = _FakeStorage(FAKE_DB)
+    try:
+        yield
+    finally:
+        FAKE_DB.clear()
+        if original_storage is not None:
+            ea.storage = original_storage
 
 
 # ---------------------------------------------------------------------------

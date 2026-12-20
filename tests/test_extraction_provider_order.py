@@ -57,10 +57,15 @@ def test_gemini_flash_is_not_treated_as_premium(monkeypatch):
     assert ai_extraction._extraction_provider_priority(GEMINI) == 0
 
 
-def test_premium_models_always_tier_two(monkeypatch):
+def test_premium_models_always_sort_last(monkeypatch):
     monkeypatch.setattr(ai_extraction, "_EXTRACTION_MODEL", "")
-    for p in (PREMIUM, PREMIUM2):
-        assert ai_extraction._extraction_provider_priority(p) == 2
+    cheap = [CHEAP, CHEAP2, GEMINI]
+    for premium in (PREMIUM, PREMIUM2):
+        for provider in cheap:
+            assert (
+                ai_extraction._extraction_provider_priority(provider)
+                < ai_extraction._extraction_provider_priority(premium)
+            )
 
 
 def test_get_model_pricing_matches_numbered_provider_variants():

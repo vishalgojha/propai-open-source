@@ -35,7 +35,10 @@ def test_pair_code_start_returns_before_background_ingestor_result(monkeypatch):
         return function(*args, **kwargs)
 
     monkeypatch.setattr(sync, "storage", Storage())
-    monkeypatch.setattr(sync, "_resolve_active_organization_id", lambda _user, _tenant: "org-1")
+    async def workspace(_user, _tenant):
+        return "org-1"
+
+    monkeypatch.setattr(sync, "_request_organization_id", workspace)
     monkeypatch.setattr(sync, "_require_org_permission", allow)
     monkeypatch.setattr(sync, "_scoped_phone", scoped_phone)
     monkeypatch.setattr(sync, "_best_ingestor_status_for_broker", disconnected)
@@ -68,7 +71,10 @@ def test_pair_code_start_keeps_polling_after_ambiguous_timeout(monkeypatch):
     sync._phone_pair_tasks.clear()
     sync._phone_pair_results.clear()
     monkeypatch.setattr(sync, "_first_ingestor_response", ingestor)
-    monkeypatch.setattr(sync, "_resolve_active_organization_id", lambda *_args: "org-1")
+    async def workspace(*_args):
+        return "org-1"
+
+    monkeypatch.setattr(sync, "_request_organization_id", workspace)
     monkeypatch.setattr(sync, "_require_org_permission", lambda *_args, **_kwargs: asyncio.sleep(0))
     monkeypatch.setattr(sync, "_scoped_phone", lambda *_args, **_kwargs: asyncio.sleep(0, result={
         "id": 22, "organization_id": "org-1", "broker_id": "phone-placeholder",

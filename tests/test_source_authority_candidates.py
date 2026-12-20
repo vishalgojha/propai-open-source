@@ -27,7 +27,10 @@ def test_route_adapter_matches_legacy_route_for_same_input_without_mutation():
     original = {"listing_type": "requirement"}
     legacy = _apply_listing_transaction_guard([original], source, [source])[0]
     candidates = produce_source_candidates(original, source)
-    assert legacy["listing_type"] == "requirement"
+    # The guard repairs a misrouted requirement when the source itself says
+    # "for rent"; the candidate reports the same evidence, and the caller's
+    # dict is left untouched so the AI payload stays auditable.
+    assert legacy["listing_type"] == "rent"
     assert candidates["listing_type"].candidate_value == "rent"
     assert original == {"listing_type": "requirement"}
 
@@ -61,7 +64,13 @@ def test_psf_adapter_matches_legacy_parser_without_price_rewrite():
     legacy = apply_price_sanity_guard(ai, source)
     candidate = psf_price_candidate(source)
     assert candidate.candidate_value == 2500.0
-    assert legacy["price"]["amount"] == 1000
+    # A >2x mismatch against an unambiguous source PSF quote is repaired, but the
+    # repair labels the unit so the card reads "per sqft" rather than an absolute
+    # price, and it is flagged for review. The caller's dict is not mutated.
+    assert legacy["price"]["amount"] == 2500.0
+    assert legacy["price"]["unit"] == "per_sqft"
+    assert legacy["needs_review"] is True
+    assert "price_psf_ai_mismatch_review" in legacy["validation_flags"]
     assert ai["price"]["amount"] == 1000
 
 
