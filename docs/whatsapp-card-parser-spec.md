@@ -6,7 +6,7 @@ Date: 2026-07-16
 
 This document captures the current agreed parsing model for broker WhatsApp messages. It is the latest working contract for structured WhatsApp extraction until explicitly replaced.
 
-Representative fixtures and bucket mapping live in [WhatsApp Card Parser Corpus](./whatsapp-card-parser-corpus.md).
+Representative fixtures and bucket mapping live in WhatsApp Card Parser Corpus.
 
 ## Goal
 

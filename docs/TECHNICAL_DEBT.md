@@ -106,8 +106,8 @@ technical debt:
 
 ## Source documents
 
-- [`docs/PROPai_DATA_QUALITY_AUDIT_2026-08-16.md`](PROPai_DATA_QUALITY_AUDIT_2026-08-16.md)
-- [`docs/PROPai_FRESH_OPERATIONAL_AUDIT_2026-09-02.md`](PROPai_FRESH_OPERATIONAL_AUDIT_2026-09-02.md)
+- `docs/PROPai_DATA_QUALITY_AUDIT_2026-08-16.md`
+- `docs/PROPai_FRESH_OPERATIONAL_AUDIT_2026-09-02.md`
 - [`docs/DATA_QUALITY.md`](DATA_QUALITY.md)
 - [`architecture.md`](../architecture.md)
-- [`docs/TASK_COMPLETION_REPORT.md`](TASK_COMPLETION_REPORT.md)
+- `docs/TASK_COMPLETION_REPORT.md`
