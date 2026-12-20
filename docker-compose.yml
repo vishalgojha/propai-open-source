@@ -7,9 +7,10 @@
 # talks to the internet, and nothing in it is a secret: the keys below only
 # open this local database.
 #
-# What this profile does not include: the WhatsApp capture client, the broker
-# web app, Supabase Auth sign-in, storage buckets and the extraction workers.
-# It serves search over the messages it was seeded with.
+# What this profile includes: search over the seeded messages, and ingest from
+# the bundled WhatsApp client when you opt into the `ingest` profile. What it
+# does not include: the broker web app, Supabase Auth sign-in, storage buckets
+# and the background extraction workers.
 
 services:
   db:
@@ -99,7 +100,9 @@ services:
       SUPABASE_URL: http://rest:3000
       SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoicHJvcGFpLXNlbGZob3N0IiwiZXhwIjo0MTAyNDQ0ODAwfQ.oZbKYLOtQhH2Qd5YDkym502tsA7msYrTNTpD5tds1ng
       PROPAI_API_URL: http://api:8000
-      PROPAI_WEBHOOK_URL: http://api:8000/webhook
+      # The self-host route, not /webhook: this profile has no conversation
+      # state, so the message goes straight from the route to extraction.
+      PROPAI_WEBHOOK_URL: http://api:8000/api/selfhost/ingest
       PROPAI_INTERNAL_TOKEN: selfhost-internal-token
       PROPAI_SEND_PORT: "3001"
     # Loopback for the same reason as the rest of this file: the keys above are

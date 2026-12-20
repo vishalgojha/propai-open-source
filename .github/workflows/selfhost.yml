@@ -1,8 +1,10 @@
 name: Self-host stack
 
 # Boots the plain-Postgres compose stack and proves it works: the API answers
-# /health, a real search returns seeded rows, and the MCP server answers a real
-# raw_message_search over stdio. If any of that stops working, this job fails.
+# /health, a real search returns seeded rows, the bundled ingestor's payload
+# becomes cards that the card search returns to one workspace and to no other,
+# and the MCP server answers a real raw_message_search over stdio. If any of
+# that stops working, this job fails.
 #
 # No secrets, no external services. It runs the seeded local stack only.
 
@@ -14,7 +16,7 @@ on:
 
 jobs:
   compose:
-    name: docker compose up, search, MCP
+    name: docker compose up, ingest, card search, MCP
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -67,6 +69,9 @@ jobs:
           for row in results[:3]:
               print(f"  [{row['id']}] {row['sender']} · {row['group_name']} · {(row.get('message') or '')[:90]}")
           PY
+
+      - name: Ingest the sample broadcast, then search the cards
+        run: python3 selfhost/ci/ingest_then_search.py
 
       - name: MCP raw_message_search over stdio
         run: docker compose run --rm -T mcp node scripts/selfhost-smoke.mjs
