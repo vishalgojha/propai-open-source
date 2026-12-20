@@ -615,13 +615,15 @@ def _split_inline_bold(text: str) -> list[str] | None:
 
     if len(boundaries) < 2:
         return None
-    chunks = []
+    candidates: list[tuple[str, bool]] = []
     for index, start_match in enumerate(boundaries):
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(value)
         chunk = value[start_match.start():end].strip()
-        if chunk:
-            chunks.append(chunk)
-    chunks = [chunk for chunk in chunks if _extract_bhk(chunk) or _PRICE_RE.search(chunk) or _AREA_RE.search(chunk)]
+        if not chunk:
+            continue
+        kept = bool(_extract_bhk(chunk) or _PRICE_RE.search(chunk) or _AREA_RE.search(chunk))
+        candidates.append((chunk, kept))
+    chunks = [chunk for chunk, kept in candidates if kept]
     if len(chunks) < 2 or len(chunks) != len(prices):
         return None
 
@@ -631,8 +633,18 @@ def _split_inline_bold(text: str) -> list[str] | None:
     # excluded from the boundary list above.
     header = _GLOBAL_HEADER_RE.match(value)
     if header:
-        context = header.group(1).strip()
-        chunks = [f"{chunk}\n{context}" for chunk in chunks]
+        # The first bold span is a header only when it did not open a listing
+        # of its own. When it did, repeating it in every chunk would put that
+        # listing's name in the other cards and make a search for the name
+        # return the whole broadcast.
+        opens_first_listing = (
+            bool(candidates)
+            and header.start() == boundaries[0].start()
+            and candidates[0][1]
+        )
+        if not opens_first_listing:
+            context = header.group(1).strip()
+            chunks = [f"{chunk}\n{context}" for chunk in chunks]
     return chunks
 
 

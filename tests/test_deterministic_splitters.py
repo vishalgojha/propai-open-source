@@ -518,3 +518,37 @@ ASKING: 4.50 Cr Nego"""
     assert pattern_id == "bare_bhk_header"
     assert len(chunks) == 2
     assert "BUNGLOW FOR SALE" in chunks[1]["raw_payload"]["full_text"]
+
+
+def test_first_bold_span_that_opens_a_listing_is_not_repeated_in_every_chunk():
+    """A broadcast whose first bold span is its own listing, not a header.
+
+    Repeating that span in the other blocks put one building's name in every
+    card, so searching for it returned the whole broadcast.
+    """
+    text = (
+        "*NCPA* - Nariman Point 3 BHK - 2880 sq ft - Fully Furnished - 40 Cr\n"
+        "*Cuffe Parade - Premium Tower* - 4 BHK - 2600 sq ft - 24.50 Cr\n"
+        "*Waterfront towers* Near Colaba PO - 3000 sq ft - 31.50 Cr"
+    )
+
+    pattern_id, chunks = parse_message(text)
+
+    assert pattern_id == "inline_bold_header"
+    assert len(chunks) == 3
+    assert chunks[0]["raw_payload"]["full_text"] == (
+        "*NCPA* - Nariman Point 3 BHK - 2880 sq ft - Fully Furnished - 40 Cr"
+    )
+    assert "NCPA" not in chunks[1]["raw_payload"]["full_text"]
+    assert "NCPA" not in chunks[2]["raw_payload"]["full_text"]
+
+
+def test_shared_header_still_reaches_every_chunk():
+    """The header case the repeated-context rule exists for."""
+    text = "*BKC INVENTORY*\n*Lodha* 3 BHK 4.5 Cr\n*Sunteck* 2 BHK 3.1 Cr"
+
+    pattern_id, chunks = parse_message(text)
+
+    assert pattern_id == "inline_bold_header"
+    assert len(chunks) == 2
+    assert all("BKC INVENTORY" in chunk["raw_payload"]["full_text"] for chunk in chunks)
