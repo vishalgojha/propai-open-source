@@ -50,7 +50,7 @@ The fastest way to see it work, with no Supabase account and nothing to configur
 docker compose up
 ```
 
-That brings up Postgres, PostgREST, the API and the MCP server, applies a small plain-Postgres schema and seeds 300 synthetic broker messages. Search then answers on `http://localhost:8000`. It is a read-only search profile, not the whole product; [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) says exactly what it does and does not include.
+That brings up Postgres, PostgREST, the API and the MCP server, applies a small plain-Postgres schema and seeds 300 synthetic broker messages. Search then answers on `http://localhost:8000`. The same stack ingests: post the bundled client's payload to `/api/selfhost/ingest` and a broadcast becomes listing cards you can search, with no model key. It is one workspace with no pairing flow and no conversation-state model, not the whole product; [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) says exactly what it does and does not include.
 
 The full product needs Supabase. That path is [`docs/SELF_HOSTING_SUPABASE.md`](docs/SELF_HOSTING_SUPABASE.md), and the short version is:
 
@@ -85,15 +85,30 @@ curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \
   -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
 ```
 
+Cards work the same way. Post the sample broadcast the bundled client sends, then search what it produced:
+
+```bash
+curl -s -X POST http://localhost:8000/api/selfhost/ingest \
+  -H 'Content-Type: application/json' \
+  -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
+  --data-binary @selfhost/examples/broadcast.json
+# {"status":"stored","cards":3,"extraction_source":"deterministic:inline_bold_header",...}
+
+curl -s "http://localhost:8000/api/external/v1/listings/search?q=NCPA" \
+  -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
+```
+
+If you write your own broadcast format, one rule decides whether the cards are right: a bold span at the start of a message is shared context, repeated in every card, only when it does not open a listing of its own.
+
 What the calling assistant should read before it calls anything is [`docs/EXTERNAL_AGENT_API.md`](docs/EXTERNAL_AGENT_API.md) and [`docs/EXTERNAL_AGENT_CONTRACT.md`](docs/EXTERNAL_AGENT_CONTRACT.md).
 
 PropAI was built for Instinct, an assistant that brokers talk to; the API contract and the MCP tool surface are shaped around how it calls. The hosted sign-in-and-approve connection flow belongs to `app.propai.live` and is not part of this self-host profile: there is no Supabase Auth here, so the HTTP transport on port 3000 refuses tool calls. A self-hoster connects by API key or over stdio instead.
 
 ## What was verified
 
-- Python: the whole tree compiles (`python3 -m compileall`). The five modules that exercise extraction, titles and storage without a database pass: `test_dm_privacy`, `test_lead_ingestion`, `test_requirement_regressions`, `test_supabase_storage_regression` and `test_typed_extraction_pipeline`, 136 tests in all.
-- CI boots the whole compose stack on every push and on every pull request, waits for `/health`, runs a real search through the API, runs a real `raw_message_search` through the MCP server, and fails the job if either returns nothing (`.github/workflows/selfhost.yml`). That badge at the top of this file is that job.
-- The wider suite is not green: 130 tests fail across 49 other modules, and 145 more need a live Postgres and cannot run without one. Those are known and unfixed, so read the tests as partial coverage rather than a green build.
+- Python: the whole tree compiles (`python3 -m compileall`). The modules on `tests/ci-green.txt` pass on the runner: `test_dm_privacy`, `test_lead_ingestion`, `test_requirement_regressions`, `test_supabase_storage_regression`, `test_typed_extraction_pipeline`, `test_repo_data_hygiene`, `test_deterministic_splitters` and `test_extraction_controls`.
+- CI boots the whole compose stack on every push and on every pull request, waits for `/health`, runs a real search through the API, posts the bundled client's payload to the ingest route, requires three cards from it, searches those cards by building name, requires a second workspace to see none of them, runs a real `raw_message_search` through the MCP server, and fails the job if any of that returns nothing (`.github/workflows/selfhost.yml`). That badge at the top of this file is that job.
+- The wider suite is not green: 106 tests fail across the other modules, and 145 more need a live Postgres and cannot run without one. Those are known and unfixed, so read the tests as partial coverage rather than a green build.
 - Earlier in the project, on a tree that differs from this one only in sanitised names and placeholders: `pip install -r requirements.txt` on Python 3.11/3.12, the API serving `/health`, `/docs` and OpenAPI with placeholder configuration, and both Next apps building with `next build`.
 - The schema is 400+ Supabase migrations and expects a real Supabase project (auth, storage, pgvector, pg_trgm), not a bare Postgres.
 

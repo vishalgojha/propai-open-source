@@ -2,7 +2,8 @@
 
 This is the short path: one command, plain Postgres, no Supabase and no cloud
 account. It gives you a working search over a seeded set of WhatsApp broker
-messages, served by the same API and MCP code the product runs.
+messages, and a working ingest that turns a broker broadcast into listing cards
+you can search. Both run on the same API code the product runs.
 
 It is not the whole product. Read [What this does not do](#what-this-does-not-do)
 before you plan anything on top of it.
@@ -10,9 +11,11 @@ before you plan anything on top of it.
 Every step below was walked by hand on a stock Linux machine against Postgres
 16 and PostgREST 12.2.3, and the whole stack is now run by CI on every push to
 `main` and on every pull request: it boots the compose file, waits for
-`/health`, runs the search below, and makes a real MCP tool call. If the
-compose file breaks, that job goes red. Where something did not work the first
-time, the guide says what broke and what fixed it.
+`/health`, runs the search below, posts the bundled client's payload to the
+ ingest route, requires three cards back from it, searches those cards, requires
+a second workspace to see none of them, and makes a real MCP tool call. If any
+of that breaks, that job goes red. Where something did not work the first time,
+the guide says what broke and what fixed it.
 
 ## What you need
 
@@ -35,10 +38,11 @@ Four containers start:
 
 | Container | What it is |
 |---|---|
-| `db` | Postgres 16. On first start it applies `selfhost/schema.sql` and then `selfhost/seed.sql`. |
+| `db` | Postgres 16. On first start it applies `selfhost/schema.sql`, then `selfhost/typed_cards.sql` (the eight listing tables, the card view and the card search), then `selfhost/seed.sql`. |
 | `rest` | PostgREST 12.2.3, the HTTP layer over Postgres that the application code talks to. |
 | `api` | The FastAPI service, on http://localhost:8000. |
 | `mcp` | The MCP server, on http://localhost:3000. |
+| `ingestor` | The WhatsApp Web client. Opt-in only: `docker compose --profile ingest up -d --build ingestor`. |
 
 Wait until `api` logs `Application startup complete`. The first `docker compose
 up` builds two images, so give it a few minutes.
@@ -91,6 +95,65 @@ If you get `{"detail":"Not Found"}`, the path is wrong: the route is
 If you get `invalid_token`, the database was not seeded, or it was seeded
 before `selfhost/seed.sql` existed. `docker compose down -v` and `docker compose
 up` again rebuilds it from scratch.
+
+## Ingest a message, then search the cards
+
+Search over raw messages is half of this profile. The other half turns a
+message into listing cards. There is no model key in this stack: the splitter
+and the field regexes do it, so the path below costs nothing to run.
+
+What this profile is, plainly: **one workspace, no pairing flow, no
+conversation-state model.** The WhatsApp client posts its payload to
+`/api/selfhost/ingest` directly, and the route normalises it, writes the row to
+`raw_messages` and hands it to extraction. There is no `whatsapp_conversations`
+row and no `sync_jobs` row, because there is no sync to schedule. The message is
+what happened; the card is what it said.
+
+The payload below is the shape the bundled client already posts, checked in at
+`selfhost/examples/broadcast.json`:
+
+```bash
+curl -s -X POST http://localhost:8000/api/selfhost/ingest \
+  -H 'Content-Type: application/json' \
+  -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
+  --data-binary @selfhost/examples/broadcast.json
+```
+
+```json
+{"status": "stored", "raw_id": 301, "cards": 3,
+ "extraction_source": "deterministic:inline_bold_header",
+ "storage_status": "stored", "parsed_ids": [1, 2, 3]}
+```
+
+`cards` is the number of listing cards the message produced, and
+`extraction_source` says which path read it. A message with no price in a block
+produces no card for that block; a requirement, a chit-chat message or a hiring
+ad produces none at all.
+
+Then search the cards, as the assistant would:
+
+```bash
+curl -s "http://localhost:8000/api/external/v1/listings/search?q=NCPA" \
+  -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
+```
+
+One card comes back: NCPA, 3 BHK, 400000000. `?q=Waterfront` returns the
+Waterfront towers card and nothing else, and no `q` returns all three. The
+search is scoped by the API key's workspace: a second workspace with its own key
+returns `count: 0` for the same queries. CI asserts that every push.
+
+**One rule worth knowing if you write your own broadcast format.** A bold span
+at the start of a message is shared context and is repeated in every card only
+when it does not open a listing of its own; when the first bold span is the
+first building's name, it stays with that card. Get that wrong and every card
+carries the first building's name, so searching for it returns the whole
+broadcast.
+
+If `cards` comes back `0`, the response's `extraction_source` says why. The two
+common ones are `repeat_pending` (the same text was already ingested, so the
+first copy is the one that becomes cards) and `extraction_control:not_running`
+(the workspace's WhatsApp connection is not `active` with
+`extraction_status = 'running'`).
 
 ## Use it from an assistant (MCP)
 
@@ -162,6 +225,13 @@ unchanged from `supabase/migrations/20261210125500_...`. It also installs
 `propai_query_sql` and `propai_run_sql`, the two RPCs the legacy DB-API adapter
 uses.
 
+`selfhost/typed_cards.sql` is the production typed tables, copied from the
+migrations that own them (the file header lists them), plus the `typed_cards`
+view and the tenant-scoped `external_typed_card_search` function. What is left
+out of the copy is row level security, the backfill inserts, triggers and the
+`parsed_output` cutover. What is kept is every column the writer sends, so a
+card never fails on a column its route does not use.
+
 `selfhost/seed.sql` is generated by `selfhost/generate_seed.py`. The messages
 are synthetic, the phone numbers are in the `9000000xxx` range the tests already
 use, and the content is ordinary Mumbai broker shorthand so that search has
@@ -176,19 +246,21 @@ python3 selfhost/generate_seed.py > selfhost/seed.sql
 Be clear-eyed about the size of this:
 
 - **No capture by default.** The compose stack serves the 300 seeded messages
-  and nothing else. To use your own history you have to get it into
-  `raw_messages` yourself. The release does include the unofficial WhatsApp
-  client (`services/whatsmeow-ingestor/`), but it is behind the `ingest`
-  profile and needs a number of its own to pair. It is against WhatsApp's
-  terms; reading group messages is the low-risk use, sending in bulk or to
-  cold contacts is what gets numbers blocked.
-- **Raw search only.** `raw_message_search` works. `market_search`,
-  `requirement_search`, `listing_get` and the rest read the typed listing tables
-  and the unified views, which this schema does not create. They will return
-  empty or error.
+  and nothing else until you post to the ingest route or run the client. The
+  release does include the unofficial WhatsApp client
+  (`services/whatsmeow-ingestor/`), behind the `ingest` profile, and it needs a
+  number of its own to pair. It is against WhatsApp's terms; reading group
+  messages is the low-risk use, sending in bulk or to cold contacts is what gets
+  numbers blocked.
+- **Raw search and cards, not the whole read surface.** `raw_message_search`
+  works, and `/api/external/v1/listings/search` works over the cards the ingest
+  produces. `market_search`, `requirement_search`, `listing_get` and the rest
+  read the unified views and the requirement tables, which this schema does not
+  create. They will return empty or error.
 - **Not strictly read-only.** Each MCP search writes one row to
   `broker_usage_events`, and the first one stamps the organization's
-  assistant-trial clock in `organizations`. That is the same bookkeeping
+  assistant-trial clock in `organizations`. Ingest writes `raw_messages`, the
+  typed card row and its broker/locality lookups. That is the same bookkeeping
   production does; nothing else in this profile writes.
 - **No sign-in, no app.** There is no broker web app, no login, no storage
   buckets, no extraction workers, no embeddings. `raw_message_semantic_search`
@@ -201,9 +273,9 @@ Be clear-eyed about the size of this:
   outside the machine. These keys are for local use only: change them before
   you expose this to a network, and put your own reverse proxy and
   authentication in front of it rather than publishing port 8000.
-- **The rest of the test suite still fails.** The five modules listed in the
-  README pass; 130 tests in other modules do not, and 145 need a live Postgres.
-  This profile does not change that.
+- **The rest of the test suite still fails.** The modules listed in the README
+  pass; 106 tests in other modules do not, and 145 need a live Postgres. This
+  profile does not change that.
 
 ## If you want the full product instead
 
@@ -220,3 +292,6 @@ plain-Postgres path exists.
 | Every API request 500s with a PostgREST 404 | `PROPAI_REST_PREFIX` is set to `/rest/v1` against a bare PostgREST. It must be empty. |
 | `raw message search` says `Authenticated organization scope is required` | The stdio server was started without `PROPAI_TENANT_ID`. |
 | Search returns `count: 0` for a word you know is in the seed | The default window is 30 days; the seed is dated relative to when it was generated. Regenerate the seed to move it to today. |
+| Ingest answers `cards: 0` with `repeat_pending` | That exact text was already ingested. The first copy is the one that becomes cards. |
+| Ingest answers `cards: 0` with `extraction_control:not_running` | The workspace's connection row is not `is_active` with `extraction_status = 'running'`. |
+| Ingest answers 422 `broker_id is required` | The payload has no `data.broker_id`, or it does not match `org_whatsapp_connections.broker_id`. |
