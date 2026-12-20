@@ -198,7 +198,7 @@ Be clear-eyed about the size of this:
   you expose this to a network, and put your own reverse proxy and
   authentication in front of it rather than publishing port 8000.
 - **The rest of the test suite still fails.** The five modules listed in the
-  README pass; 128 tests in other modules do not, and 142 need a live Postgres.
+  README pass; 130 tests in other modules do not, and 145 need a live Postgres.
   This profile does not change that.
 
 ## If you want the full product instead

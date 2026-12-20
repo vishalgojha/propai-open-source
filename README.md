@@ -66,15 +66,38 @@ The API is then at `http://127.0.0.1:8000` with `/health` and `/docs`. The broke
 
 To deploy on a fresh server instead, see [`docs/DEPLOY_HETZNER.md`](docs/DEPLOY_HETZNER.md) — a Hetzner VM with systemd and Caddy. That guide has not been run end to end.
 
+## Connect an assistant
+
+Two ways in, both against the instance you just started.
+
+**MCP over stdio.** The `mcp` container carries the MCP server and speaks MCP over stdin/stdout, taking the caller's identity from the environment instead of a login:
+
+```bash
+docker compose run --rm -i mcp node dist/stdio.js
+```
+
+Point a client at that command. A minimal SDK client is in [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md#use-it-from-an-assistant-mcp), along with the tools that do and do not work here. CI runs this path on every push: it starts the stdio server, lists the tools, calls `raw_message_search` and fails the job if no message comes back.
+
+**HTTP API with a key.** The self-host seed creates one API key, `ppai_selfhost_local_dev_token_change_me_000000`, defined in `selfhost/seed.sql`. The API answers at `http://localhost:8000`:
+
+```bash
+curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \
+  -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
+```
+
+What the calling assistant should read before it calls anything is [`docs/EXTERNAL_AGENT_API.md`](docs/EXTERNAL_AGENT_API.md) and [`docs/EXTERNAL_AGENT_CONTRACT.md`](docs/EXTERNAL_AGENT_CONTRACT.md).
+
+PropAI was built for Instinct, an assistant that brokers talk to; the API contract and the MCP tool surface are shaped around how it calls. The hosted sign-in-and-approve connection flow belongs to `app.propai.live` and is not part of this self-host profile: there is no Supabase Auth here, so the HTTP transport on port 3000 refuses tool calls. A self-hoster connects by API key or over stdio instead.
+
 ## What was verified
 
 - Python: the whole tree compiles (`python3 -m compileall`). The five modules that exercise extraction, titles and storage without a database pass: `test_dm_privacy`, `test_lead_ingestion`, `test_requirement_regressions`, `test_supabase_storage_regression` and `test_typed_extraction_pipeline`, 136 tests in all.
 - CI boots the whole compose stack on every push and on every pull request, waits for `/health`, runs a real search through the API, runs a real `raw_message_search` through the MCP server, and fails the job if either returns nothing (`.github/workflows/selfhost.yml`). That badge at the top of this file is that job.
-- The wider suite is not green: 128 tests fail across 49 other modules, and 142 more need a live Postgres and cannot run without one. Those are known and unfixed, so read the tests as partial coverage rather than a green build.
+- The wider suite is not green: 130 tests fail across 49 other modules, and 145 more need a live Postgres and cannot run without one. Those are known and unfixed, so read the tests as partial coverage rather than a green build.
 - Earlier in the project, on a tree that differs from this one only in sanitised names and placeholders: `pip install -r requirements.txt` on Python 3.11/3.12, the API serving `/health`, `/docs` and OpenAPI with placeholder configuration, and both Next apps building with `next build`.
 - The schema is 400+ Supabase migrations and expects a real Supabase project (auth, storage, pgvector, pg_trgm), not a bare Postgres.
 
-Not verified for this release: Docker image builds, a live WhatsApp Cloud API round trip, and an end-to-end run against a fresh Supabase project. Treat the first deployment as the first real test.
+Not verified for this release: a live WhatsApp Cloud API round trip and an end-to-end run against a fresh Supabase project. Treat the first deployment as the first real test.
 
 ## Licence
 
