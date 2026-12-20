@@ -869,7 +869,11 @@ def test_single_message_worker_uses_property_parser(monkeypatch):
     assert storage.saved[0].intent == "SELL"
     assert storage.saved[0].micro_market == "Bandra West"
     assert storage.saved[0].broker_phone == "9000000093"
-    assert storage.saved[0].broker_name == "+91 9000000093"
+    # A phone is never a broker name: _clean_broker_name refuses a phone-like
+    # value, and the three broker_attribution tests assert the same for a
+    # 10-digit, a short number and a LID sender. The phone still fills
+    # broker_phone, which is what keeps the card attributable.
+    assert storage.saved[0].broker_name is None
     assert storage.listing_ids == [41]
     assert storage.processed == [7]
 
@@ -913,7 +917,12 @@ def test_multi_listing_post_uses_one_ai_result_per_option(monkeypatch):
         {
             "sender_name": "Broker", "push_name": "Broker", "sender_jid": "919000000093@s.whatsapp.net",
             "sender_phone": "919000000093", "group": "group@g.us", "group_name": "Bandra Brokers",
-            "msg_text": "Option 1\nOption 2", "instance": "test", "is_dm": False,
+            # Two real options: a 17-character body is dropped by the
+            # pre-LLM length gate, so this test never reached extraction.
+            "msg_text": (
+                "2 BHK fully furnished on Turner Road, 700 sqft, 1 lakh per month\n"
+                "2 BHK fully furnished on Waterfield Road, 800 sqft, 1.6 lakh per month"
+            ), "instance": "test", "is_dm": False,
             "message_uid": "test-8", "message_id": "8", "msg": {},
         },
         storage=storage,
@@ -1261,6 +1270,9 @@ def _run_broker_attribution(monkeypatch, sender_phone: str) -> dict:
         "locality": {"raw_mention": "Bandra West", "resolved_locality": "Bandra West", "confidence": "high"},
         "furnishing_status": None, "title": None, "extraction_confidence": "high",
     }
+    # The model path is what this fixture exercises; the deterministic path
+    # would produce a different card and never reach broker attribution.
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")
     monkeypatch.setattr(lab.config, "load_excluded_groups", lambda: set())
     monkeypatch.setattr(ai_extraction, "ai_extract", lambda *_args, **_kwargs: {
         "extraction_source": "ai", "extraction": ai_item, "extractions": [ai_item], "provider_used": "fake",
