@@ -31,7 +31,9 @@ values ('11111111-1111-4111-8111-111111111111',
         array['Lower Parel','Prabhadevi'])
 on conflict (tenant_id) do nothing;
 
-truncate table public.raw_messages restart identity;
+-- Cascade: the typed card tables reference raw_messages, and this file runs
+-- after them on a first start. Nothing else holds a row this early.
+truncate table public.raw_messages restart identity cascade;
 
 insert into public.raw_messages (tenant_id, group_name, sender, sender_jid, sender_phone, message, message_hash, timestamp, source, is_group, message_uid, processed)
 values
