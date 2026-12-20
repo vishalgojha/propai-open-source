@@ -74,6 +74,24 @@ class FakeClient:
         return query
 
 
+@pytest.fixture(autouse=True)
+def _restore_common_storage():
+    """Put ``routers.common.storage`` back after each test in this module.
+
+    ``make_client`` swaps in a fake with only a ``client`` attribute. Leaving it
+    in place made every later module see a storage object that could not answer
+    a real call, so unrelated suites failed depending on file order.
+    """
+    import routers.common as common
+
+    original = common.storage
+    try:
+        yield
+    finally:
+        common.storage = original
+        sys.modules.pop("routers.public_agent", None)
+
+
 def make_client(rows):
     fake = FakeClient(rows)
     import routers.common as common
