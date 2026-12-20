@@ -68,7 +68,7 @@ def test_release_clears_pending():
 def test_per_user_rate_limit_and_window():
     clock = Clock(); c = FixedCodeControls(clock)
     for i in range(pfc.MAX_PER_USER):
-        ok(c, phone=f"9000000080{i:02d}", broker_id="b1")
+        ok(c, phone=f"9190000000{i:02d}", broker_id="b1")
     with pytest.raises(FixedCodeRefused) as e:
         ok(c, phone="919000000056", broker_id="b1")
     assert e.value.status == 429
