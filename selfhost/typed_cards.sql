@@ -1107,8 +1107,9 @@ grant execute on function public.external_typed_card_search(uuid, text, integer,
 --                         created_at
 --
 -- Where a legacy column has no exact source it is mapped, not invented:
--- price/price_unit are the transaction's own money column (asking price, monthly
--- rent, or the requirement's budget ceiling); area_sqft is carpet_area_sqft on a
+-- price is the transaction's own money column in rupees (asking price, monthly
+-- rent, or the requirement's budget ceiling) and price_unit is 'abs', matching
+-- the production view, which is what both tools format with formatCurrencyCr; area_sqft is carpet_area_sqft on a
 -- listing and area_max_sqft on a requirement; location_label is the locality the
 -- extractor recorded for that card; first_seen is the row's created_at and
 -- last_seen is last_seen_at. A column the route does not carry (BHK on a
@@ -1126,7 +1127,7 @@ create or replace view public.listings_unified as
   select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
          upper(transaction_type) as intent, transaction_type,
          asset_type as property_type,
-         bhk::text as bhk, total_asking_price as price, 'total'::text as price_unit,
+         bhk::text as bhk, total_asking_price as price, 'abs'::text as price_unit,
          carpet_area_sqft as area_sqft, furnishing_status as furnishing,
          building_name as building_name,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
@@ -1141,7 +1142,7 @@ union all
   select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
          upper(transaction_type) as intent, transaction_type,
          asset_type as property_type,
-         bhk::text as bhk, monthly_rent as price, 'month'::text as price_unit,
+         bhk::text as bhk, monthly_rent as price, 'abs'::text as price_unit,
          carpet_area_sqft as area_sqft, furnishing_status as furnishing,
          building_name as building_name,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
@@ -1156,7 +1157,7 @@ union all
   select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
          upper(transaction_type) as intent, transaction_type,
          coalesce(commercial_use_type, asset_type) as property_type,
-         null as bhk, total_asking_price as price, 'total'::text as price_unit,
+         null as bhk, total_asking_price as price, 'abs'::text as price_unit,
          carpet_area_sqft as area_sqft, null as furnishing,
          building_name as building_name,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
@@ -1171,7 +1172,7 @@ union all
   select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
          upper(transaction_type) as intent, transaction_type,
          coalesce(commercial_use_type, asset_type) as property_type,
-         null as bhk, monthly_rent as price, 'month'::text as price_unit,
+         null as bhk, monthly_rent as price, 'abs'::text as price_unit,
          carpet_area_sqft as area_sqft, null as furnishing,
          building_name as building_name,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
@@ -1219,7 +1220,7 @@ union all
 create or replace view public.parsed_output_unified as
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk::text as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1229,7 +1230,7 @@ create or replace view public.parsed_output_unified as
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk::text as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
-         monthly_rent as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         monthly_rent as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1239,7 +1240,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, null as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'total'::text as price_unit, null as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, null as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1249,7 +1250,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, null as bhk, carpet_area_sqft as area, carpet_area_sqft as area_sqft,
-         monthly_rent as price, 'month'::text as price_unit, null as furnishing, locality_raw as locality_raw,
+         monthly_rent as price, 'abs'::text as price_unit, null as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1259,7 +1260,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1269,7 +1270,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1279,7 +1280,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'total'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
@@ -1289,7 +1290,7 @@ union all
 union all
   select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
          transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, carpet_area_sqft as area_sqft,
-         total_asking_price as price, 'month'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
+         total_asking_price as price, 'abs'::text as price_unit, furnishing_status as furnishing, locality_raw as locality_raw,
          locality_resolved as locality_resolved, locality_raw as location_raw,
          coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
          building_name as building_name, broker_id as broker_id,
