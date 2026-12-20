@@ -762,6 +762,59 @@ def split_message_into_chunks(text: str, preferred_pattern: str | None = None) -
     return None, []
 
 
+# A slice can name its locality without a label: "NCPA - Nariman Point 3 BHK",
+# "Beau Pride, Bandra West", "Waterfront towers Near Colaba PO". The splitter
+# used to read those forms only on the first-line branch it skips once a bold
+# label has supplied the building, so the locality was lost. This reads it from
+# the slice's own text and from nowhere else: a slice that names no place keeps
+# no place, rather than borrowing the one above it in the broadcast.
+_LOCALITY_CUT_RE = re.compile(
+    r"(?i)\b(?:\d+(?:\.\d+)?\s*(?:bhk|bhd|rk|bed(?:room)?s?)\b|"
+    r"\d[\d,]*(?:\.\d+)?\s*(?:sq\.?\s*ft|sqft|sft)\b|"
+    r"₹|\brs\.?\s*\d|\b\d[\d,]*\s*(?:cr|crore|crores|lac|lacs|lakh|lakhs|l|k)\b|"
+    r"\b(?:fully\s+furnished|semi[-\s]?furnished|unfurnished|furnished|bare\s+shell)\b|"
+    r"\b(?:for\s+(?:sale|rent|lease)|sale|rent|lease)\b)"
+)
+# A place is not a building. If the candidate carries one of these words the
+# slice named a building, not a locality, and the locality stays empty.
+_BUILDING_SHAPED_RE = re.compile(
+    r"(?i)\b(?:tower|towers|apartment|apartments|residency|estate|heights|society|"
+    r"mansion|mansion[s]?|building|complex|villa|villas|bungalow|project|wing|floor)\b"
+)
+_TRAILING_PLACE_MARKER_RE = re.compile(r"(?i)\s+\b(?:po|p\.o\.?|post\s+office)\b\s*$")
+
+
+def _slice_locality(text: str, building_name: str | None) -> str | None:
+    """Read a locality from this slice's own text, or return None."""
+    body = "\n".join(_strip_markers(line) for line in _line_items(text))
+    if building_name:
+        body = re.sub(re.escape(building_name), " ", body, count=1, flags=re.IGNORECASE)
+    body = body.replace("\n", " - ")
+    candidates: list[str] = []
+    for match in re.finditer(
+        r"(?i)\b(?:near|opposite|opp|behind|beside|off|at|in)\s+"
+        r"([A-Z][A-Za-z.'\-]*(?:\s+[A-Z][A-Za-z.'\-]*){0,3})",
+        body,
+    ):
+        candidates.append(match.group(1))
+    for part in re.split(r"\s+[–—-]\s+|\s*[,|]\s*", body):
+        candidates.append(part)
+    for candidate in candidates:
+        cleaned = _LOCALITY_CUT_RE.split(candidate.strip(), maxsplit=1)[0]
+        cleaned = _TRAILING_PLACE_MARKER_RE.sub("", cleaned).strip(" .,;:-–—|()[]")
+        cleaned = " ".join(cleaned.split())
+        if not cleaned or len(cleaned.split()) > 4:
+            continue
+        if not re.search(r"[A-Za-z]", cleaned) or re.search(r"\d", cleaned):
+            continue
+        if _BUILDING_SHAPED_RE.search(cleaned) or _BOILERPLATE_RE.search(cleaned):
+            continue
+        if _is_signal_line(cleaned) or _BHK_LINE_RE.match(cleaned):
+            continue
+        return cleaned
+    return None
+
+
 def parse_chunk(chunk: str) -> dict:
     """Extract stable fields from one listing chunk.
 
@@ -862,6 +915,11 @@ def parse_chunk(chunk: str) -> dict:
                     building_name = first_text_line
             else:
                 building_name = first_text_line
+
+    if not location_raw:
+        # No label, no numbered heading and no "X, Y": read the place from this
+        # slice's own words, and leave it empty when the slice names none.
+        location_raw = _slice_locality(body, building_name)
 
     result = {
         "intent": intent,

@@ -354,7 +354,12 @@ function inferPublicDealType(row: PublicListing) {
 
 function normalizePublicListingRow(row: PublicListing): PublicListing | null {
   const locality = normalizeListingText(String(row.sub_area || row.area || row.location || ""));
-  if (!locality || PLACEHOLDER_LOCALITIES.has(locality)) {
+  // A card that names no locality is still real inventory: keep it and let the
+  // locality read empty. Only a placeholder ("unknown", "mumbai market") is
+  // dropped, because that is a value the extractor invented. Hiding a card
+  // that named no place would make the ingest count and the search count
+  // disagree, and the card is still findable by building, price and BHK.
+  if (locality && PLACEHOLDER_LOCALITIES.has(locality)) {
     return null;
   }
 
@@ -445,7 +450,7 @@ function applyListingType(query: any, requested?: string, fallback?: string) {
   return query.or(`listing_type.ilike.%${type}%,property_type.ilike.%${type}%`);
 }
 
-function filterPublicListingRows(rows: PublicListing[], input: {
+export function filterPublicListingRows(rows: PublicListing[], input: {
   locality?: string;
   city?: string;
   property_type?: "sale" | "rent" | "lease" | "all";

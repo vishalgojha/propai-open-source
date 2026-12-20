@@ -481,3 +481,46 @@ create index if not exists broker_usage_events_tenant_created_idx
 revoke all on table public.broker_usage_events from anon, authenticated;
 grant select, insert on public.broker_usage_events to service_role;
 grant usage, select on sequence public.broker_usage_events_id_seq to service_role;
+
+-- ── The one workspace this profile ships with ────────────────────────────────
+-- This is configuration, not data: the compose stack starts with an empty
+-- database, and the ingest route needs a tenant, a key and a connection row
+-- before it can store the first message. Change the ids, the email, the phone
+-- number and the key hash to match your own before you expose the stack.
+--
+-- The API key below is the development key the guide and CI use,
+-- `ppai_selfhost_local_dev_token_change_me_000000`; the hash is its sha256.
+-- Replace both before any deployment that is reachable by anything but you.
+insert into auth.users (id, email) values
+  ('22222222-2222-4222-8222-222222222222', 'selfhost@example.invalid')
+on conflict (id) do nothing;
+
+insert into public.organizations (id, name) values
+  ('11111111-1111-4111-8111-111111111111', 'Self-host workspace')
+on conflict (id) do nothing;
+
+insert into public.organization_members (organization_id, user_id, role, is_active)
+values ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'owner', true)
+on conflict do nothing;
+
+insert into public.external_agent_api_keys
+  (id, tenant_id, created_by, label, key_prefix, key_hash, scopes)
+values
+  ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111',
+   '22222222-2222-4222-8222-222222222222', 'Self-host key', 'ppai_',
+   '39c2b52b1c894c9a03fb087a78ae0c716924304336a86139541dc1d746024ce0',
+   array['raw_messages:read','inventory:read','requirements:read','matches:read'])
+on conflict (id) do nothing;
+
+-- There is deliberately no WhatsApp connection row here. Its phone number is
+-- yours, not this repository's. Before the first ingest, create one:
+--
+--   insert into public.org_whatsapp_connections
+--     (organization_id, broker_id, phone_number, instance_name, is_active,
+--      self_chat_enabled, extraction_status)
+--   values ('11111111-1111-4111-8111-111111111111', '<broker id>',
+--           '<your whatsapp number>', '<broker id>', true, false, 'running');
+--
+-- The ingest route answers `extraction_control:not_running` until that row is
+-- active with extraction running, and 422 `broker_id is required` when the
+-- payload's broker_id does not match it.

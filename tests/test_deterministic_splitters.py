@@ -552,3 +552,46 @@ def test_shared_header_still_reaches_every_chunk():
     assert pattern_id == "inline_bold_header"
     assert len(chunks) == 2
     assert all("BKC INVENTORY" in chunk["raw_payload"]["full_text"] for chunk in chunks)
+
+
+# ── the locality a slice names, read from that slice only ───────────────────
+# A broadcast's slices each name their own place, or none. The splitter used to
+# read locality only on the first-line branch it skips once a bold label has
+# supplied the building, so a slice like "*Sample Residency Alpha* - Test Nagar
+# 3 BHK" kept the building and lost the place. Names here are synthetic.
+
+def test_locality_after_a_bold_building_is_read_from_the_slice():
+    _pattern, items = parse_message(
+        "*Sample Residency Alpha* - Test Nagar 3 BHK - 2880 sq ft - Fully Furnished - 40 Cr\n"
+        "*Sample Residency Beta* - 4 BHK - 2600 sq ft - 24.50 Cr\n"
+        "*Sample Residency Gamma* - Near Test Colony - 3000 sq ft - 31.50 Cr"
+    )
+    assert [item["building_name"] for item in items] == [
+        "Sample Residency Alpha",
+        "Sample Residency Beta",
+        "Sample Residency Gamma",
+    ]
+    assert items[0]["micro_market"] == "Test Nagar"
+    # A slice that names a building and no place keeps no place. It must not
+    # borrow the locality of the slice above it.
+    assert items[1]["micro_market"] is None
+    assert items[2]["micro_market"] == "Test Colony"
+
+
+def test_locality_is_not_read_from_a_neighbouring_slice():
+    _pattern, items = parse_message(
+        "*Sample Residency Alpha* - Test Nagar 3 BHK - 2880 sq ft - 40 Cr\n"
+        "*Sample Residency Beta* - 4 BHK - 2600 sq ft - 24.50 Cr"
+    )
+    assert items[0]["micro_market"] == "Test Nagar"
+    assert items[1]["micro_market"] is None
+
+
+def test_a_comma_form_locality_is_read():
+    item = parse_chunk("*Sample Residency Alpha*, Test Nagar - 3 BHK - 2880 sq ft - 40 Cr")
+    assert item["micro_market"] == "Test Nagar"
+
+
+def test_configuration_words_never_become_a_locality():
+    item = parse_chunk("*Sample Residency Alpha* - Fully Furnished - 3 BHK - 2880 sq ft - 40 Cr")
+    assert item["micro_market"] is None

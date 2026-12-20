@@ -7,7 +7,8 @@
 # talks to the internet, and nothing in it is a secret: the keys below only
 # open this local database.
 #
-# What this profile includes: search over the seeded messages, and ingest from
+# What this profile includes: an empty database that becomes searchable as you
+# ingest into it, and ingest from
 # the bundled WhatsApp client when you opt into the `ingest` profile. What it
 # does not include: the broker web app, Supabase Auth sign-in, storage buckets
 # and the background extraction workers.
@@ -22,7 +23,6 @@ services:
     volumes:
       - ./selfhost/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
       - ./selfhost/typed_cards.sql:/docker-entrypoint-initdb.d/15-typed-cards.sql:ro
-      - ./selfhost/seed.sql:/docker-entrypoint-initdb.d/20-seed.sql:ro
       - propai-db:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U propai -d propai"]

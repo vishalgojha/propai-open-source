@@ -50,7 +50,7 @@ The fastest way to see it work, with no Supabase account and nothing to configur
 docker compose up
 ```
 
-That brings up Postgres, PostgREST, the API and the MCP server, applies a small plain-Postgres schema and seeds 300 synthetic broker messages. Search then answers on `http://localhost:8000`. The same stack ingests: post the bundled client's payload to `/api/selfhost/ingest` and a broadcast becomes listing cards you can search, with no model key. It is one workspace with no pairing flow and no conversation-state model, not the whole product; [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) says exactly what it does and does not include.
+That brings up Postgres, PostgREST, the API and the MCP server, applies a small plain-Postgres schema. The database starts empty: nothing is captured until you post a message to the ingest route or run the client. The same stack ingests: post the bundled client's payload to `/api/selfhost/ingest` and a broadcast becomes listing cards you can search, with no model key. It is one workspace with no pairing flow and no conversation-state model, not the whole product; [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) says exactly what it does and does not include.
 
 The full product needs Supabase. That path is [`docs/SELF_HOSTING_SUPABASE.md`](docs/SELF_HOSTING_SUPABASE.md), and the short version is:
 
@@ -76,9 +76,9 @@ Two ways in, both against the instance you just started.
 docker compose run --rm -i mcp node dist/stdio.js
 ```
 
-Point a client at that command. A minimal SDK client is in [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md#use-it-from-an-assistant-mcp), along with the tools that do and do not work here. CI runs this path on every push: it starts the stdio server, lists the tools, calls `raw_message_search` and fails the job if no message comes back.
+Point a client at that command. A minimal SDK client is in [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md#use-it-from-an-assistant-mcp), along with the tools that do and do not work here. CI runs this path on every push: it ingests the sample broadcasts, then starts the stdio server and calls `raw_message_search`, `market_search`, `requirement_search` and `listing_get`, failing the job if a listing, a requirement or a card's id does not come back — and again under a second workspace, which must see none of them.
 
-**HTTP API with a key.** The self-host seed creates one API key, `ppai_selfhost_local_dev_token_change_me_000000`, defined in `selfhost/seed.sql`. The API answers at `http://localhost:8000`:
+**HTTP API with a key.** `selfhost/schema.sql` creates one workspace and one API key, `ppai_selfhost_local_dev_token_change_me_000000`. The API answers at `http://localhost:8000`:
 
 ```bash
 curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \

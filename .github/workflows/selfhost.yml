@@ -1,12 +1,12 @@
 name: Self-host stack
 
 # Boots the plain-Postgres compose stack and proves it works: the API answers
-# /health, a real search returns seeded rows, the bundled ingestor's payload
-# becomes cards that the card search returns to one workspace and to no other,
-# and the MCP server answers a real raw_message_search over stdio. If any of
-# that stops working, this job fails.
+# /health, the bundled ingestor's payload becomes cards that the card search
+# returns to one workspace and to no other, and the MCP server answers real
+# typed tool calls over stdio. The stack starts empty, so every row this job
+# sees came from its own ingest. If any of that stops working, this job fails.
 #
-# No secrets, no external services. It runs the seeded local stack only.
+# No secrets, no external services.
 
 on:
   push:
@@ -40,35 +40,6 @@ jobs:
           done
           echo "::error::API did not answer /health within 180 seconds"
           exit 1
-
-      - name: Search returns seeded rows through the API
-        run: |
-          set -euo pipefail
-          curl -fsS --max-time 30 \
-            "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=5" \
-            -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000" \
-            -o /tmp/search.json
-          python3 - <<'PY'
-          import json
-          import sys
-
-          data = json.load(open("/tmp/search.json"))
-          results = data.get("results") or []
-          if not results:
-              print("::error::search returned no rows", file=sys.stderr)
-              print(json.dumps(data)[:2000], file=sys.stderr)
-              sys.exit(1)
-          term = "BKC"
-          if not any(
-              term in (row.get("message") or "") or term in (row.get("group_name") or "")
-              for row in results
-          ):
-              print(f"::error::no returned row mentions {term}", file=sys.stderr)
-              sys.exit(1)
-          print(f"API search returned {len(results)} row(s); first id {results[0]['id']}")
-          for row in results[:3]:
-              print(f"  [{row['id']}] {row['sender']} · {row['group_name']} · {(row.get('message') or '')[:90]}")
-          PY
 
       - name: Ingest the sample broadcast, then search the cards
         run: python3 selfhost/ci/ingest_then_search.py

@@ -12,8 +12,16 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const QUERY = process.env.SELFHOST_SMOKE_QUERY || "BKC";
-const REQUIREMENT_LOCALITY = "Bandra West";
+// The repo carries no sample data, so this script and
+// selfhost/ci/ingest_then_search.py define the payload CI ingests. Every name
+// and number here is synthetic.
+const QUERY = process.env.SELFHOST_SMOKE_QUERY || "Sample Residency Alpha";
+const EXPECTED_CARDS = [
+  { building: "Sample Residency Alpha", price: 400000000, priceFormatted: "₹40 Cr", bhk: 3 },
+  { building: "Sample Residency Beta", price: 245000000, priceFormatted: "₹24.5 Cr", bhk: 4 },
+  { building: "Sample Residency Gamma", price: 315000000, priceFormatted: "₹31.5 Cr", bhk: null },
+];
+const REQUIREMENT_LOCALITY = "Test Nagar";
 // Created by selfhost/ci/ingest_then_search.py, which the workflow runs before
 // this step. It owns no cards.
 const SECOND_WORKSPACE = "55555555-5555-4555-8555-555555555555";
@@ -67,9 +75,22 @@ if (!/raw message/i.test(raw.text) || !raw.text.includes(QUERY)) {
 console.log(`raw_message_search("${QUERY}") returned messages`);
 
 // ── listings ────────────────────────────────────────────────────────────────
-const market = await call(workspaceOne, "market_search", { query: "NCPA Nariman Point 3 BHK", limit: 5 });
-if (!/NCPA/i.test(market.text)) {
-  fail(`market_search did not return the NCPA listing: ${market.text.slice(0, 800)}`);
+const market = await call(workspaceOne, "market_search", { query: "Sample Residency", limit: 5 });
+const marketRows = market.structured.results || [];
+for (const expected of EXPECTED_CARDS) {
+  const row = marketRows.find((item) => item.building_name === expected.building);
+  if (!row) {
+    fail(`market_search did not return ${expected.building}: ${market.text.slice(0, 800)}`);
+  }
+  if (row.price !== expected.price || row.price_formatted !== expected.priceFormatted) {
+    fail(`${expected.building} came back at ${row.price} (${row.price_formatted}), expected ${expected.price}`);
+  }
+  if ((row.bhk ?? null) !== expected.bhk) {
+    fail(`${expected.building} came back as ${row.bhk} BHK, expected ${expected.bhk}`);
+  }
+}
+if (marketRows.length !== EXPECTED_CARDS.length) {
+  fail(`market_search returned ${marketRows.length} card(s), the broadcast carries ${EXPECTED_CARDS.length}`);
 }
 if (/last seen date unavailable/i.test(market.text)) {
   fail(`a listing came back without a last-seen date: ${market.text.slice(0, 800)}`);
@@ -89,7 +110,7 @@ if (!requirement.text.includes(REQUIREMENT_LOCALITY)) {
 }
 console.log(`requirement_search("${REQUIREMENT_LOCALITY}") returned the requirement`);
 
-const demandInMarket = await call(workspaceOne, "market_search", { query: "requirement 3 BHK Bandra West 1.5 lakh rent", limit: 5 });
+const demandInMarket = await call(workspaceOne, "market_search", { query: "requirement 3 BHK Test Nagar 1.5 lakh rent", limit: 5 });
 if (/150000|residential_rent|Requirement:/i.test(demandInMarket.text)) {
   fail(`market_search returned the requirement post as inventory: ${demandInMarket.text.slice(0, 800)}`);
 }
@@ -99,7 +120,7 @@ console.log("market_search does not return the requirement post");
 // A broadcast carries several listings, and each card's id has to name its own
 // slice. If the id resolves to a different card, a client that follows it acts
 // on the wrong property.
-const rows = market.structured.results || [];
+const rows = marketRows;
 if (!rows.length) fail(`market_search returned no rows to fetch: ${JSON.stringify(market.structured).slice(0, 500)}`);
 const seenIds = new Set();
 for (const row of rows) {
@@ -126,8 +147,8 @@ await workspaceOne.close();
 
 // ── a second workspace sees none of it ──────────────────────────────────────
 const workspaceTwo = await connect({ PROPAI_TENANT_ID: SECOND_WORKSPACE });
-const twoMarket = await call(workspaceTwo, "market_search", { query: "NCPA Nariman Point 3 BHK", limit: 5 });
-if (/NCPA|₹/i.test(twoMarket.text)) {
+const twoMarket = await call(workspaceTwo, "market_search", { query: "Sample Residency", limit: 5 });
+if (/Sample Residency|₹/i.test(twoMarket.text)) {
   fail(`a second workspace saw a listing: ${twoMarket.text.slice(0, 800)}`);
 }
 const twoRequirement = await call(workspaceTwo, "requirement_search", { location: REQUIREMENT_LOCALITY, limit: 5 });
