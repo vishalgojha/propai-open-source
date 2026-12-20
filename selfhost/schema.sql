@@ -123,6 +123,8 @@ create table if not exists public.raw_messages (
     sender_phone text default '',
     message text not null,
     message_hash text,
+    -- Sent by save_raw_message; the insert is rejected without it.
+    author_content_fingerprint text,
     message_type text not null default 'text',
     timestamp timestamptz not null default now(),
     source text not null default 'WHATSAPP',

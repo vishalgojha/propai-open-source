@@ -414,6 +414,10 @@ app.include_router(billing_router)
 from routers.referrals import router as referrals_router
 app.include_router(referrals_router)
 
+from routers.selfhost_ingest import router as selfhost_ingest_router
+
+app.include_router(selfhost_ingest_router)
+
 
 # ── Global exception handler ───────────────────────────────────────
 @app.exception_handler(Exception)
