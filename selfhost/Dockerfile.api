@@ -2,7 +2,12 @@
 #
 # The production Dockerfile.api installs Chromium and the agent-browser CLI for
 # the broker-app scraping flows. None of that runs in this profile, so this
-# image installs only what the API needs to boot and serve search.
+# image skips the browser and keeps the rest.
+#
+# Dependencies come from requirements.txt — the same list README.md tells a
+# stranger to install. The app imports pandas, Pillow and the rest of it at
+# startup (app.py -> routers.audit -> lab.ai_chat_engine -> pandas), so a
+# hand-picked subset boots straight into an ImportError.
 
 FROM python:3.11-slim
 
@@ -12,17 +17,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install \
-    "fastapi" \
-    "uvicorn[standard]" \
-    "httpx" \
-    "pydantic" \
-    "pydantic-settings" \
-    "PyJWT" \
-    "cryptography" \
-    "python-multipart" \
-    "openai" \
-    "langgraph"
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
