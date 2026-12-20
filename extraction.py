@@ -1908,6 +1908,47 @@ def _deterministic_named_broadcast_slices(msg_text: str) -> tuple[str | None, li
     return "deterministic:named_project", chunks
 
 
+def _card_is_grounded(item: dict) -> bool:
+    """A deterministic card needs a price and something that identifies a property.
+
+    Empty beats guessed: a block without a readable price, or with a price but
+    no BHK, area or building name, is left for the model path or for review
+    rather than padded into a card.
+    """
+    try:
+        price = float(item.get("price") or 0)
+    except (TypeError, ValueError):
+        return False
+    if price <= 0:
+        return False
+    return bool(item.get("bhk") or item.get("area_sqft") or item.get("building_name"))
+
+
+def _deterministic_parsed_listings(msg_text: str) -> tuple[str | None, list[dict]]:
+    """Split and parse a message into listing cards without calling a model.
+
+    This is the default extraction path: the deployment ships with no model
+    key, so a broker broadcast has to become cards for free. The splitter and
+    the field regexes are the ones the preflight classifier already uses. A
+    block the regexes read as a requirement is left to the requirement path,
+    and a block without a readable price never becomes a card.
+    """
+    from deterministic_splitters import parse_chunk, parse_message
+
+    pattern, items = parse_message(msg_text)
+    if not pattern:
+        single = parse_chunk(msg_text)
+        items = [single]
+        pattern = "single_block"
+    cards = [
+        item for item in items
+        if str(item.get("intent") or "").upper() != "BUY" and _card_is_grounded(item)
+    ]
+    if not cards:
+        return None, []
+    return pattern, cards
+
+
 def _materialize_split_raw_messages(storage, parent_raw_id: int, ctx: dict, chunks: list[dict]) -> list[int]:
     """Persist LLM-selected broadcast chunks as child raw evidence rows.
 
@@ -4625,10 +4666,21 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
 
 
     if not parsed_listings and not ai_extraction_enabled():
-        # No paid model is approved, and the deterministic parser found nothing
-        # to store. Leave the row queued rather than spending on it or marking
-        # it consumed: a later parser, or an approved model run, can still take
-        # it. The label is countable so the hold is visible in the table.
+        # Default path: no model key, so split and parse deterministically.
+        deterministic_pattern, deterministic_cards = _deterministic_parsed_listings(msg_text)
+        if deterministic_cards:
+            parsed_listings = deterministic_cards
+            extraction_source = f"deterministic:{deterministic_pattern}"
+            _logger.info(
+                "raw_id=%d deterministic extraction: %d card(s) via %s",
+                raw_id, len(deterministic_cards), deterministic_pattern,
+            )
+
+    if not parsed_listings and not ai_extraction_enabled():
+        # The deterministic parser found nothing to store. Leave the row queued
+        # rather than spending on it or marking it consumed: a later parser, or
+        # an approved model run, can still take it. The label is countable so
+        # the hold is visible in the table.
         try:
             get_bus().publish("extraction.held", {
                 "raw_id": raw_id,
