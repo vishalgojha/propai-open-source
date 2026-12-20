@@ -1,0 +1,83 @@
+__pycache__/
+*.pyc
+.env
+.env*
+!.env.example
+.env.supabase
+.api_key
+*.pem
+*.log
+ai_correction_status.json
+
+# Local databases and state
+lab.db
+lab.db-*
+lab.db.backup-*
+propai.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/tmp/
+/data/
+
+# Dependencies
+node_modules/
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Build artifacts
+/.next/
+/out/
+/build
+apps/www/.next/
+src-tauri/target/
+src-tauri/node_modules/
+src-tauri/binaries/
+desktop/build/
+desktop/dist/
+desktop/sidecars/
+
+# Tooling and local generated folders
+backend/
+scripts/
+.qwen/
+.github/
+.vercel
+/coverage
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Go ingestor build artifacts and local auth state
+services/whatsmeow-ingestor/ingestor
+services/whatsmeow-ingestor/whatsmeow-ingestor
+/auth/
+_sqlite3.Connection*
+
+# Supabase migrations (applied directly, not tracked in repo)
+supabase/migrations/
+!supabase/
+!supabase/migrations/
+!supabase/migrations/20260804010000_alias_cleanup_live_views.sql
+
+# MCP build artifacts (not real work)
+apps/mcp/dist/
+apps/mcp/package-lock.json
+
+# OS files
+.DS_Store
+
+# Generated reports contain raw group messages and contact numbers; never commit
+local_reports/
+locality_backfill_report.csv
+*_backfill_report.csv

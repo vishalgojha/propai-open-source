@@ -1,0 +1,159 @@
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from routers import whatsapp_group_controls as onboarding
+
+
+class FakeQuery:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def eq(self, *_args, **_kwargs):
+        return self
+
+    def limit(self, *_args, **_kwargs):
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=list(self._rows), count=len(self._rows))
+
+
+class FakeSupabase:
+    """Tiny in-memory stand-in. Always answers by AND-matching all filters
+    we've set. Used only for the opted_out semantics tests below."""
+
+    def __init__(self):
+        self.rows = []
+
+    def table(self, _name):
+        outer = self
+
+        class _T:
+            def __init__(self):
+                self._filters = {}
+
+            def select(self, *_args, **_kwargs):
+                return self
+
+            def eq(self, column, value):
+                self._filters[column] = value
+                return self
+
+            def limit(self, _n):
+                return self
+
+            def execute(self):
+                matches = [
+                    r for r in outer.rows
+                    if all(r.get(k) == v for k, v in self._filters.items())
+                ]
+                return SimpleNamespace(data=matches, count=len(matches))
+
+        return _T()
+
+
+def _row(org_id, group_jid, group_name="G", opted_out=False, is_active=True):
+    return {
+        "organization_id": org_id,
+        "whatsapp_connection_id": 1,
+        "group_jid": group_jid,
+        "group_name": group_name,
+        "opted_out": opted_out,
+        "is_active": is_active,
+    }
+
+
+def test_missing_connection_identity_is_raw_only(monkeypatch):
+    fake = SimpleNamespace()
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.client.rows = []
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group("org-1", "12345@g.us", "Family Chat") is False
+
+
+def test_extraction_blocked_for_opted_out_jid(monkeypatch):
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.client.rows = [_row("org-1", "12345@g.us", "Family Chat", opted_out=True)]
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group("org-1", "12345@g.us", "Family Chat") is False
+
+
+def test_extraction_denied_for_unrelated_groups(monkeypatch):
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.client.rows = [_row("org-1", "OTHER@g.us", "Other Group", opted_out=True)]
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group("org-1", "REAL@g.us", "Real Group") is False
+
+
+def test_extraction_blocked_by_name_fallback(monkeypatch):
+    """Older raw rows may not carry a JID. The name-fallback ensures the user
+    opting-out by name still suppresses matching messages."""
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.client.rows = [_row("org-1", "", "Family Chat", opted_out=True)]
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group("org-1", "UNKNOWN@g.us", "Family Chat") is False
+
+
+def test_primary_broker_own_message_requires_selected_group(monkeypatch):
+    """The primary number still obeys the positive group allowlist."""
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.get_org_whatsapp_connection_by_broker_id = lambda _broker_id: {
+        "id": 1,
+        "organization_id": "org-1",
+        "broker_id": "phone-1",
+        "phone_number": "919000000042",
+        "is_active": True,
+    }
+    storage.client.rows = [
+        {"id": 1, "organization_id": "org-1", "broker_id": "phone-1", "is_active": True, "created_at": "2026-01-01T00:00:00Z"},
+        _row("org-1", "unselected@g.us", "Unselected Group", opted_out=False, is_active=True),
+    ]
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group(
+        "org-1",
+        "unselected@g.us",
+        "Unselected Group",
+        "phone-1",
+        message_from_me=True,
+        sender_phone="919000000042@s.whatsapp.net",
+    ) is True
+
+    assert onboarding.extraction_allowed_for_group(
+        "org-1",
+        "other@g.us",
+        "Other Group",
+        "phone-1",
+        message_from_me=True,
+        sender_phone="919000000042@s.whatsapp.net",
+    ) is False
+
+
+def test_secondary_connection_is_raw_only(monkeypatch):
+    storage = SimpleNamespace(client=FakeSupabase())
+    storage.get_org_whatsapp_connection_by_broker_id = lambda broker_id: {
+        "id": 2,
+        "organization_id": "org-1",
+        "broker_id": broker_id,
+        "is_active": True,
+    }
+    storage.client.rows = [
+        {"id": 1, "organization_id": "org-1", "broker_id": "phone-1", "is_active": True, "created_at": "2026-01-01T00:00:00Z"},
+        {"id": 2, "organization_id": "org-1", "broker_id": "phone-2", "is_active": True, "created_at": "2026-02-01T00:00:00Z"},
+        _row("org-1", "group@g.us", "Group", opted_out=False, is_active=True),
+    ]
+    monkeypatch.setattr(onboarding, "storage", storage)
+
+    assert onboarding.extraction_allowed_for_group(
+        "org-1", "group@g.us", "Group", "phone-2"
+    ) is False

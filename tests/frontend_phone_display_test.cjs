@@ -1,0 +1,13 @@
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const ts=require(path.join(__dirname,'../frontend/node_modules/typescript'));
+const src=fs.readFileSync(path.join(__dirname,'../frontend/src/lib/phoneDisplay.ts'),'utf8');
+const js=ts.transpileModule(src,{compilerOptions:{module:'commonjs',target:'es2019'}}).outputText;
+const m={exports:{}};new Function('module','exports',js)(m,m.exports);
+const {describeSignupPhone:d,formatSuggestedSender:f,formatPhoneWithCountry:c,sameSenderIdentity:s}=m.exports;
+assert.strictEqual(f('9000000077'),'9000000077 (country not stored)');
+assert.strictEqual(c('919000000067'),'+91 90000 00067');
+assert.strictEqual(d('919000000048'),'+91 90000 00048');
+assert.strictEqual(d('9000000030'),'9000000030 (10 digits, no country code entered)');
+assert.strictEqual(d('9000000052'),'9000000052 (11 digits, format not recognised)');
+assert(s('919000000077','919000000077')&&!s('9000000077','919000000077'),'no last-10 equivalence');
+console.log('PASS phone display');
