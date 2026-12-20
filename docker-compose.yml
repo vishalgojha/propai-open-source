@@ -80,5 +80,37 @@ services:
     depends_on:
       - rest
 
+  # Unofficial WhatsApp Web client. Opt-in only: it is behind the `ingest`
+  # profile, so `docker compose up` never starts it. It is against WhatsApp's
+  # terms. Reading group messages is the low-risk use this was built for;
+  # sending in bulk or to cold contacts is what gets numbers blocked.
+  #
+  #   docker compose --profile ingest up -d --build ingestor
+  #
+  # The session lives in the database below, not in a file.
+  ingestor:
+    profiles: ["ingest"]
+    build:
+      context: .
+      dockerfile: services/whatsmeow-ingestor/Dockerfile
+    environment:
+      DATABASE_URL: postgres://propai:propai@db:5432/propai
+      SUPABASE_URL: http://rest:3000
+      SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoicHJvcGFpLXNlbGZob3N0IiwiZXhwIjo0MTAyNDQ0ODAwfQ.oZbKYLOtQhH2Qd5YDkym502tsA7msYrTNTpD5tds1ng
+      PROPAI_API_URL: http://api:8000
+      PROPAI_WEBHOOK_URL: http://api:8000/webhook
+      PROPAI_INTERNAL_TOKEN: selfhost-internal-token
+      PROPAI_SEND_PORT: "3001"
+    # Loopback for the same reason as the rest of this file: the keys above are
+    # public development values.
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: unless-stopped
+
 volumes:
   propai-db:

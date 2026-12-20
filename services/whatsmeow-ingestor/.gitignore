@@ -1,0 +1,9 @@
+# Runtime session and pairing state. The session lives in Postgres, but a local
+# run can still drop these next to the binary: never commit them.
+*.db
+*.db-shm
+*.db-wal
+*.session
+creds.json
+session/
+store/

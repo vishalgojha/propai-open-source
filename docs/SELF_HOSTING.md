@@ -175,9 +175,13 @@ python3 selfhost/generate_seed.py > selfhost/seed.sql
 
 Be clear-eyed about the size of this:
 
-- **No capture.** The open-source release has no WhatsApp client. This profile
-  serves the 300 seeded messages and nothing else. To use your own history you
-  have to get it into `raw_messages` yourself.
+- **No capture by default.** The compose stack serves the 300 seeded messages
+  and nothing else. To use your own history you have to get it into
+  `raw_messages` yourself. The release does include the unofficial WhatsApp
+  client (`services/whatsmeow-ingestor/`), but it is behind the `ingest`
+  profile and needs a number of its own to pair. It is against WhatsApp's
+  terms; reading group messages is the low-risk use, sending in bulk or to
+  cold contacts is what gets numbers blocked.
 - **Raw search only.** `raw_message_search` works. `market_search`,
   `requirement_search`, `listing_get` and the rest read the typed listing tables
   and the unified views, which this schema does not create. They will return
