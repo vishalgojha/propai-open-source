@@ -48,6 +48,18 @@ def test_exact_count_parity_tenant_scope_and_single_scan():
 
 
 def test_failure_keeps_stale_values_and_marks_unavailable():
+    # The cache stamp is a ``time.monotonic()`` value, not a wall clock, so a
+    # literal 0 is only "old" on a host that has been up for more than a minute.
+    # On a fresh runner it read as a cache hit and this test failed there while
+    # passing here. Stamp it an hour in the past instead.
     client = Client(); client.fail = True
-    obj = SimpleNamespace(tenant_id=None, _stats_cache={'tenant-a': (0, {'total_parsed': 19})}, client=client)
+    stale = time.monotonic() - 3600
+    obj = SimpleNamespace(tenant_id=None, _stats_cache={'tenant-a': (stale, {'total_parsed': 19})}, client=client)
     assert stats_method()(obj, 'tenant-a') == {'total_parsed': 19, 'stats_available': False}
+
+
+def test_fresh_cache_is_served_without_a_count():
+    client = Client()
+    obj = SimpleNamespace(tenant_id=None, _stats_cache={'tenant-a': (time.monotonic(), {'total_parsed': 19})}, client=client)
+    assert stats_method()(obj, 'tenant-a') == {'total_parsed': 19, 'stats_available': True}
+    assert client.calls == []

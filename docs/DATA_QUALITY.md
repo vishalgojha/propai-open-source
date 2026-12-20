@@ -65,6 +65,11 @@ market conclusions.
 - BHK is residential-only. Commercial listings and commercial requirements must
   never receive a BHK value; an AI suggestion to add one is an extraction error,
   not evidence to be normalized or filled in.
+- A configuration the source slice never states is dropped, with
+  `bhk_source_missing` on the row, and a title that repeats it is cleared. The
+  model reading "1 BHK" off a post that never said it is a guess, however
+  plausible; the flag is the review signal and `needs_review` is left alone so a
+  backfill does not flip historical rows.
 
 ### Transaction type
 - `transaction_type` is one of: `SALE`, `RENT`, `LEASE`, `PRE_LEASED`.
