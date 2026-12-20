@@ -182,6 +182,10 @@ Be clear-eyed about the size of this:
   `requirement_search`, `listing_get` and the rest read the typed listing tables
   and the unified views, which this schema does not create. They will return
   empty or error.
+- **Not strictly read-only.** Each MCP search writes one row to
+  `broker_usage_events`, and the first one stamps the organization's
+  assistant-trial clock in `organizations`. That is the same bookkeeping
+  production does; nothing else in this profile writes.
 - **No sign-in, no app.** There is no broker web app, no login, no storage
   buckets, no extraction workers, no embeddings. `raw_message_semantic_search`
   needs pgvector data that does not exist here.
