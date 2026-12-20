@@ -164,7 +164,9 @@ def test_investor_lease_premises_routes_commercial_without_inventing_bhk():
         sender_name="Broker",
     )
     assert table == "residential_rent_listings"
-    assert row.get("bhk") == 1
+    # The source never states a configuration, so the model's "1 BHK" title is
+    # not evidence and the field is dropped with a flag rather than invented.
+    assert row.get("bhk") is None
     # The rent is stated in the source ("Rent: ₹1.45 Lakhs"), so it is
     # traceable and does not need review.
     assert row["monthly_rent"] == 145_000

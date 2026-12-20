@@ -1125,6 +1125,20 @@ def _apply_source_evidence_gates(ai: dict, source_text: str) -> dict:
         if source_value is not None and _safe_float(ai.get("bhk")) != source_value:
             flags.append("bhk_source_conflict_review")
             ai["needs_review"] = True
+    # A configuration the source never states is a guess. The fields below drop
+    # the same way; bhk was the one that survived, so a card could claim "1 BHK"
+    # from a post that never said it. The backfill script and the replay corpus
+    # both look for this flag.
+    if ai.get("bhk") is not None and not source_bhk:
+        flags.append("bhk_source_missing")
+        ai["bhk"] = None
+        # A title that repeats the unsupported configuration would keep the
+        # invented claim on the card after the field was cleared.
+        for title_field in ("summary_title", "title", "public_seo_title"):
+            if re.search(r"\b\d+(?:\.\d+)?\s*(?:bhk|rk)\b", str(ai.get(title_field) or ""), re.IGNORECASE):
+                ai[title_field] = None
+        # The flag is the review signal here; flipping needs_review would also
+        # change every historical row the backfill touches.
     if ai.get("carpet_area_sqft") is not None and not _CORE_AREA_RE.search(source):
         flags.append("carpet_area_dropped_without_explicit_source_area")
         ai["carpet_area_sqft"] = None

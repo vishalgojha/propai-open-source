@@ -123,14 +123,19 @@ async def _run_graph(*, provider: dict[str, str], messages: list[dict[str, Any]]
         config: dict[str, Any] = {"recursion_limit": MAX_STEPS * 2 + 1}
         if checkpointer:
             config["configurable"] = {"thread_id": thread_id}
-        async with asyncio.timeout(RUN_TIMEOUT_SECONDS):
+        async def _consume() -> None:
             async for update in graph.astream({"messages": messages, "steps": 0}, config, stream_mode="updates"):
                 if not isinstance(update, dict):
                     continue
                 for node_update in update.values():
                     if isinstance(node_update, dict):
                         result.update(node_update)
-    except TimeoutError as exc:
+
+        # ``asyncio.timeout`` is 3.11+. The images run 3.11 and 3.12, but the
+        # package imports fine on 3.10 and this is the only place that would
+        # raise at call time, so use the portable form.
+        await asyncio.wait_for(_consume(), timeout=RUN_TIMEOUT_SECONDS)
+    except (TimeoutError, asyncio.TimeoutError) as exc:
         raise AgentRuntimeError(f"Ops run exceeded the {int(RUN_TIMEOUT_SECONDS)}s time budget") from exc
     except Exception as exc:
         if isinstance(exc, AgentRuntimeError):
