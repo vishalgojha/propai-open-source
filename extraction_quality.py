@@ -293,6 +293,12 @@ _NON_BUILDING_RE = re.compile(
     r"ideal\s+for|(?:with\s+)?(?:a\s+)?(?:backside|rear)\s+exit)\b",
     re.IGNORECASE,
 )
+_BUILDING_NAME_SUFFIX_RE = re.compile(
+    r"(?:towers?|bldgs?|buildings?|apartments?|residency|complex|heights|"
+    r"arcade|plaza|chambers|house|society|co-?op(?:erative)?|estate|"
+    r"mansion|villa|enclave|park|garden|greens?|nagar)\b",
+    re.IGNORECASE,
+)
 _INVALID_BUILDING_LABEL_RE = re.compile(
     r"^\s*swimming\s+pool\b",
     re.IGNORECASE,
@@ -379,8 +385,15 @@ def building_name_problem(value: object, *, locality: str | None = None) -> str 
         return "building_name_is_location_context"
     if _INVALID_BUILDING_LABEL_RE.search(compact):
         return "building_name_is_listing_text"
-    if _NON_BUILDING_RE.search(compact):
-        return "building_name_is_listing_text"
+    descriptor = _NON_BUILDING_RE.search(compact)
+    if descriptor:
+        # A listing descriptor inside a longer proper name still names a
+        # building: "Sea View Towers" is a tower, not a post advertising a sea
+        # view. Only the descriptor followed by nothing, or by text that is not
+        # a building noun, means the whole value is listing text.
+        remainder = compact[descriptor.end():].strip(" .,-–—|/")
+        if not (remainder and _BUILDING_NAME_SUFFIX_RE.match(remainder)):
+            return "building_name_is_listing_text"
     if _GENERIC_BUILDING_LABEL_RE.fullmatch(compact):
         return "building_name_is_generic_descriptor"
     if len(compact) < 3 or len(compact) > 100:
