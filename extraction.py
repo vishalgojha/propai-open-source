@@ -1908,6 +1908,11 @@ def _deterministic_named_broadcast_slices(msg_text: str) -> tuple[str | None, li
     return "deterministic:named_project", chunks
 
 
+_COMMERCIAL_CUE_RE = re.compile(
+    r"(?i)\b(?:office|shop|showroom|warehouse|godown|industrial|commercial|co-?working|cafe|restaurant|clinic)\b"
+)
+
+
 def _card_is_grounded(item: dict) -> bool:
     """A deterministic card needs a price and something that identifies a property.
 
@@ -1955,6 +1960,16 @@ def _deterministic_parsed_listings(msg_text: str) -> tuple[str | None, list[dict
         item for item in items
         if str(item.get("intent") or "").upper() != "BUY" and _card_is_grounded(item)
     ]
+    # Typed routing needs an asset type and a transaction type; the splitter
+    # gives intent only. Both are read from the block's own text: a commercial
+    # word makes it commercial, otherwise a unit that mentions BHK is
+    # residential. Nothing is inferred beyond what the block says.
+    for item in cards:
+        text = str((item.get("raw_payload") or {}).get("full_text") or item.get("normalized_message") or "")
+        if not item.get("transaction_type"):
+            item["transaction_type"] = "rent" if str(item.get("intent") or "").upper() == "RENT" else "sale"
+        if not item.get("asset_type"):
+            item["asset_type"] = "commercial" if _COMMERCIAL_CUE_RE.search(text) else "residential"
     if not cards:
         return None, []
     return pattern, cards

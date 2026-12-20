@@ -87,6 +87,12 @@ async def selfhost_ingest(request: Request):
     if not group_jid.endswith("@g.us"):
         raise HTTPException(422, "Only group messages are ingested")
 
+    # The ingestor puts `instance` at the top level of the payload, next to
+    # `event` and `data`; the webhook reads it from there too. Reading it only
+    # from `data` left the extraction consent gate with the wrong instance and
+    # the row was refused as an unknown source.
+    instance_name = str(body.get("instance") or data.get("instance") or "selfhost")
+
     broker_id = str(data.get("broker_id") or "")
     if not broker_id:
         raise HTTPException(422, "broker_id is required")
@@ -136,7 +142,7 @@ async def selfhost_ingest(request: Request):
             "group": group_jid,
             "group_name": group_name,
             "msg_text": text,
-            "instance": str(data.get("instance") or "selfhost"),
+            "instance": instance_name,
             "is_dm": False,
             "message_uid": message_uid,
             "message_id": message_uid,
