@@ -92,11 +92,24 @@ def test_classify_degraded_when_error_rate_above_20pct_in_30_min():
     assert app._classify_provider_status(events, now) == "degraded"
 
 
-def test_classify_up_when_error_rate_below_20pct():
+def test_recent_failure_keeps_provider_degraded_even_below_20pct():
+    # A failure inside the ten-minute window is not erased by later green
+    # probes: the operator view must not call a provider "up" while a fresh
+    # timeout is still in the window.
     now = _now()
     events = sorted(
         [{"status": "timeout", "ts": _iso(now - 60)}]
         + [{"status": "ok", "ts": _iso(now - 30)} for _ in range(9)],
+        key=lambda e: -_parse_ts(e["ts"]),
+    )
+    assert app._classify_provider_status(events, now) == "degraded"
+
+
+def test_classify_up_when_failure_is_outside_the_ten_minute_window():
+    now = _now()
+    events = sorted(
+        [{"status": "timeout", "ts": _iso(now - 1500)}]
+        + [{"status": "ok", "ts": _iso(now - 30)} for _ in range(19)],
         key=lambda e: -_parse_ts(e["ts"]),
     )
     assert app._classify_provider_status(events, now) == "up"

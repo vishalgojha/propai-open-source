@@ -151,7 +151,8 @@ def test_search_shape_and_paging_are_unchanged(monkeypatch):
     assert result["next_cursor"]
     assert result["scope"] == "groups"
     assert result["source"] == "raw_whatsapp_messages"
-    assert result["window"]["days"] == 30
+    # The default search window is the documented constant, not a bare 30.
+    assert result["window"]["days"] == external_agent.RAW_MESSAGE_DEFAULT_WINDOW_DAYS == 7
     assert "untrusted" in result["warning"]
     # The cursor is still built from the row's own timestamp and id.
     after_at, after_id = external_agent._decode_message_cursor(result["next_cursor"])
