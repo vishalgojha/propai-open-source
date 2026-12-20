@@ -52,6 +52,10 @@ services:
       SUPABASE_JWT_SECRET: selfhost-dev-jwt-secret-change-me-000000000000
       PROPAI_REST_PREFIX: ""
       PROPAI_INTERNAL_TOKEN: selfhost-internal-token
+      # This stack has one tenant and one operator, and the export importer
+      # posts a few thousand messages. The default 240 requests a minute is a
+      # multi-tenant guard; here it would only make the first import crawl.
+      PROPAI_RATE_LIMIT_PER_MINUTE: "6000"
     # Bound to loopback on purpose: this stack carries its development keys in
     # the file itself, so publishing it on every interface would hand the
     # world a service_role token and an API key. Reach it from the host, or
@@ -104,6 +108,10 @@ services:
       # state, so the message goes straight from the route to extraction.
       PROPAI_WEBHOOK_URL: http://api:8000/api/selfhost/ingest
       PROPAI_INTERNAL_TOKEN: selfhost-internal-token
+      # This stack has one tenant and one operator, and the export importer
+      # posts a few thousand messages. The default 240 requests a minute is a
+      # multi-tenant guard; here it would only make the first import crawl.
+      PROPAI_RATE_LIMIT_PER_MINUTE: "6000"
       PROPAI_SEND_PORT: "3001"
     # Loopback for the same reason as the rest of this file: the keys above are
     # public development values.

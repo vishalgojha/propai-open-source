@@ -86,6 +86,19 @@ curl -s "http://localhost:8000/api/external/v1/listings/search?q=Sample" \
 # {"results":[{"building_name":"Sample Residency Alpha","price":45000000,...}],"count":1}
 ```
 
+### Import a group export instead of pairing
+
+If you already have a WhatsApp chat export (`.txt`), skip the client entirely:
+
+```bash
+python3 selfhost/import_whatsapp_export.py "WhatsApp Chat with <group>.txt" --broker-id propai-import
+```
+
+Create the `propai-import` connection row first, as above. Each message keeps its
+original timestamp, media placeholders are skipped, and a few thousand messages
+land in a few minutes. [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md#import-a-whatsapp-export)
+covers the four export shapes it reads.
+
 ### Connect Claude Desktop
 
 Claude Desktop starts a local server from a JSON file and talks MCP over stdio.

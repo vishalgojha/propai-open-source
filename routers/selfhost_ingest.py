@@ -46,6 +46,47 @@ def _digits(value: str) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdigit())
 
 
+def _payload_timestamp(data: dict, body: dict) -> str:
+    """Read the message's own time from the payload, or return "".
+
+    The live client posts `messageTimestamp` in seconds. An import of a chat
+    export has no such field but does have the real time of every message, and a
+    card that cannot say when it was posted is the kind of card that gets quoted
+    as current when it is stale. Seconds, milliseconds and ISO strings are all
+    accepted; anything unreadable returns "" and the caller falls back to now.
+    """
+    candidate = (
+        data.get("messageTimestamp")
+        or data.get("message_timestamp")
+        or body.get("timestamp")
+        or data.get("timestamp")
+    )
+    if candidate is None or isinstance(candidate, bool):
+        return ""
+    if isinstance(candidate, (int, float)) or (
+        isinstance(candidate, str) and candidate.strip().replace(".", "", 1).isdigit()
+    ):
+        try:
+            seconds = float(candidate)
+        except (TypeError, ValueError):
+            return ""
+        if seconds > 1e12:
+            seconds /= 1000.0
+        try:
+            return datetime.fromtimestamp(seconds, tz=timezone.utc).isoformat()
+        except (ValueError, OSError, OverflowError):
+            return ""
+    if isinstance(candidate, str) and candidate.strip():
+        try:
+            parsed = datetime.fromisoformat(candidate.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return ""
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.isoformat()
+    return ""
+
+
 def _phone_from_jid(jid: str) -> str:
     handle = str(jid or "").split("@", 1)[0].split(":", 1)[0]
     digits = _digits(handle)
@@ -118,7 +159,7 @@ async def selfhost_ingest(request: Request):
         sender_phone=sender_phone or None,
         message=text,
         message_hash=hashlib.sha256(text.encode()).hexdigest(),
-        timestamp=datetime.now(timezone.utc).isoformat(),
+        timestamp=_payload_timestamp(data, body) or datetime.now(timezone.utc).isoformat(),
         source="WHATSAPP",
         is_group=True,
         raw_payload=body,

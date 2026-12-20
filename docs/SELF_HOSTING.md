@@ -211,6 +211,40 @@ first copy is the one that becomes cards) and `extraction_control:not_running`
 (the workspace's WhatsApp connection is not `active` with
 `extraction_status = 'running'`).
 
+## Import a WhatsApp export
+
+Most people who want to try this have a `.txt` export of a group, not a phone to
+pair. That is the fast path, and it needs nothing but the running stack:
+
+```bash
+python3 selfhost/import_whatsapp_export.py "WhatsApp Chat with <group>.txt" \
+  --broker-id propai-import
+```
+
+Create the connection row for `propai-import` first, exactly as in
+[Check that it works](#check-that-it-works), with your own number. The importer
+posts every message through `/api/selfhost/ingest`, the same route the bundled
+client uses, and keeps each message's own timestamp, so cards carry the date
+they were posted rather than the date you imported them.
+
+It reads the four shapes WhatsApp writes — Android with a 12-hour or 24-hour
+stamp (`12/05/24, 9:41 PM - Ravi: ...`), and iOS bracketed, with or without
+seconds — including the left-to-right mark some systems put at the start of the
+first line. It skips media placeholders (`<Media omitted>`, `image omitted`,
+`video omitted`, `audio omitted`, `sticker omitted`, `GIF omitted`, `document
+omitted`, `Contact card omitted`), deleted messages, missed calls and system
+lines, and keeps multi-line messages whole. The summary it prints says how many
+of each it saw, so an export it misreads is visible immediately rather than
+silently thin.
+
+Options that matter: `--group-name` when the filename is not the group,
+`--timezone` (default `Asia/Kolkata`) because exports carry local time and no
+offset, `--month-first` for an export that writes month before day (it is
+inferred from the stamps when they can tell), `--limit` for a trial run,
+`--dry-run` to parse without posting, and `--rate` to pace the posts. A few
+thousand messages import in a few minutes; the stack's own rate limit is raised
+for this in `docker-compose.yml`, because it has one tenant and one operator.
+
 ## Use it from an assistant (MCP)
 
 The MCP server has 82 tools. In this profile the read-only tools that read the
