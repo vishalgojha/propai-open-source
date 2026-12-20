@@ -22,6 +22,15 @@ _REQUIREMENT_RE = re.compile(
     r"(?:requirements?|required|require|wanted|want|need(?:s|ed)?)\b"
 )
 _UNIT_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:bhk|rk|bedroom)s?\b", re.I)
+# "Need client's profile", "need buyer", "need tenant" is a broker asking for
+# demand to place against the inventory he just described: follow-up text on a
+# listing, not a requirement heading. It is removed before the requirement cue
+# is read, so a message that does carry a real heading still reads as demand.
+_DEMAND_FOR_AUDIENCE_RE = re.compile(
+    r"(?i)\b(?:need(?:s|ed)?|want(?:s|ed)?|looking\s+for|require(?:s|d)?)\s+"
+    r"(?:a\s+|an\s+|some\s+|any\s+)?"
+    r"(?:client(?:'s|s)?|customers?|buyers?|tenants?|leads?|part(?:y|ies))\b"
+)
 
 
 def classify_source_boundary(source_text: str) -> SourceBoundaryResult:
@@ -29,7 +38,7 @@ def classify_source_boundary(source_text: str) -> SourceBoundaryResult:
     source = str(source_text or "")
     rent = bool(_RENT_RE.search(source))
     sale = bool(_SALE_RE.search(source))
-    requirement = bool(_REQUIREMENT_RE.search(source))
+    requirement = bool(_REQUIREMENT_RE.search(_DEMAND_FOR_AUDIENCE_RE.sub(" ", source)))
     inventory_unit = bool(_UNIT_RE.search(source))
     explicit_route = None
     reasons: list[str] = []

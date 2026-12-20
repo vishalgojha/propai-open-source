@@ -849,6 +849,42 @@ def _apply_source_grounded_bhk_fallback(
     return ai_extraction
 
 
+def _ai_items_grounded_without_exclusive_slices(ai_items: list[dict], source_text: str) -> bool:
+    """True when every item is verifiable in the source even without a slice.
+
+    An unsplit message can carry several listings, and the model can return them
+    as separate items that all point at the whole message. Rejecting the whole
+    answer loses real inventory; accepting it blindly lets one item's fields come
+    from another item's line. This accepts the answer only when each item names
+    a BHK and a money figure that the source itself states, so every card can be
+    checked against the text it quotes.
+    """
+    text = str(source_text or "")
+    if not text.strip() or len(ai_items) < 2:
+        return False
+    money_values: list[float] = []
+    for match in re.finditer(r"(?i)(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(cr|crore|crores|lac|lacs|lakh|lakhs|l|k)\b", text):
+        value = _rupees(match.group(1), match.group(2))
+        if value:
+            money_values.append(value)
+    if not money_values:
+        return False
+    for item in ai_items:
+        bhk = str(item.get("bhk") or "")
+        bhk_match = re.search(r"\d+(?:\.\d+)?", bhk)
+        if not bhk_match or not re.search(rf"(?i)\b{bhk_match.group(0)}\s*(?:bhk|bhd|bedroom)", text):
+            return False
+        price = item.get("price")
+        amount = price.get("amount") if isinstance(price, dict) else price
+        try:
+            amount_value = float(amount)
+        except (TypeError, ValueError):
+            return False
+        if not any(abs(amount_value - value) <= max(1000.0, value * 0.01) for value in money_values):
+            return False
+    return True
+
+
 def _dedupe_exact_source_items(
     ai_items: list[dict], slice_texts: list[str],
 ) -> tuple[list[dict], list[str]]:
@@ -865,11 +901,24 @@ def _dedupe_exact_source_items(
     kept_slices: list[str] = []
     for item, source_slice in zip(ai_items, slice_texts):
         normalized = re.sub(r"\s+", " ", str(source_slice or "").strip()).casefold()
-        if normalized and normalized in seen:
-            _logger.warning("dropping duplicate AI child with identical source slice")
+        # One unsplit message can carry several listings, and the model returns
+        # them as separate items that all point at the same slice. Two items are
+        # only a duplicate when they describe the same property: the same slice
+        # with the same configuration, money, area and identity. Collapsing on
+        # the slice alone dropped a real listing and kept the first.
+        identity = "|".join([
+            str(item.get("bhk") or "").strip().casefold(),
+            str((item.get("price") or {}).get("amount") if isinstance(item.get("price"), dict) else item.get("price") or "").strip(),
+            str(item.get("carpet_area_sqft") or item.get("area_sqft") or "").strip(),
+            str(item.get("building_name") or "").strip().casefold(),
+            str((item.get("locality") or {}).get("resolved_locality") if isinstance(item.get("locality"), dict) else item.get("locality") or "").strip().casefold(),
+        ])
+        key = f"{normalized}|{identity}"
+        if normalized and key in seen:
+            _logger.warning("dropping duplicate AI child with identical source slice and identity")
             continue
         if normalized:
-            seen.add(normalized)
+            seen.add(key)
         kept_items.append(item)
         kept_slices.append(source_slice)
     return kept_items, kept_slices
@@ -5006,14 +5055,30 @@ def _process_raw_message(raw_id: int, ctx: dict, storage=None):
                     for slice_text in slice_texts
                 }
                 if len(ai_items) > 1 and len(distinct_slices) != len(ai_items):
-                    _logger.warning(
-                        "raw_id=%d rejected %d AI items without exclusive source slices",
-                        raw_id,
-                        len(ai_items),
-                    )
-                    ai_items = []
-                    slice_texts = []
-                    cache_needs_store = False
+                    if _ai_items_grounded_without_exclusive_slices(ai_items, msg_text):
+                        # Segmentation found no boundary, but every item states a
+                        # BHK and a money figure the source states too. Keep them,
+                        # quote the whole message as evidence, and flag them so a
+                        # human reads the excerpt.
+                        for item in ai_items:
+                            item["needs_review"] = True
+                            item["validation_flags"] = list(dict.fromkeys(
+                                list(item.get("validation_flags") or []) + ["shared_source_slice_grounded"]
+                            ))
+                        _logger.warning(
+                            "raw_id=%d kept %d AI items that share the message as evidence",
+                            raw_id,
+                            len(ai_items),
+                        )
+                    else:
+                        _logger.warning(
+                            "raw_id=%d rejected %d AI items without exclusive source slices",
+                            raw_id,
+                            len(ai_items),
+                        )
+                        ai_items = []
+                        slice_texts = []
+                        cache_needs_store = False
                 grounded_pairs = [
                     (item, slice_text)
                     for item, slice_text in zip(ai_items, slice_texts)

@@ -12,3 +12,4 @@ tests/test_typed_extraction_pipeline.py
 tests/test_repo_data_hygiene.py
 tests/test_deterministic_splitters.py
 tests/test_extraction_controls.py
+tests/test_extraction_pipeline.py
