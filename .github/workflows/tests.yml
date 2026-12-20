@@ -1,0 +1,41 @@
+name: Tests
+
+# Runs the test modules that are proven green on this runner. The list lives in
+# tests/ci-green.txt and grows one module at a time, in the commit that makes
+# the module pass. Modules that need a live Postgres are not on it.
+#
+# This is deliberately a separate workflow from selfhost.yml: that one proves
+# the compose stack boots and answers, this one proves the Python suite still
+# passes. A red run here means a module on the list regressed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    name: pytest over tests/ci-green.txt
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Run the modules on the proven list
+        run: |
+          set -euo pipefail
+          modules=$(grep -v '^#' tests/ci-green.txt | grep -v '^[[:space:]]*$' | tr '\n' ' ')
+          echo "Running: ${modules}"
+          python -m pytest -q ${modules}
