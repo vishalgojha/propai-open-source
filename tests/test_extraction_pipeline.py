@@ -1578,7 +1578,7 @@ def test_redact_indian_mobiles_handles_11digit_bare_phones():
     assert extraction._redact_indian_mobiles("Agent - 90000000629*") == "Agent - [Contact redacted — see agent]*"
     assert extraction._redact_indian_mobiles("Maya Deshmukh - 84335469487") == "Maya Deshmukh - [Contact redacted — see agent]"
     # STD-style 0-prefix should also go
-    assert extraction._redact_indian_mobiles("Phone 9000000062 desk") == "Phone [Contact redacted — see agent] desk"
+    assert extraction._redact_indian_mobiles("Phone 09000000304 desk") == "Phone [Contact redacted — see agent] desk"
     # Pricing & area must remain intact
     assert extraction._redact_indian_mobiles("Rs 8.5L 900 sqft 90000-00062") == "Rs 8.5L 900 sqft [Contact redacted — see agent]"
 

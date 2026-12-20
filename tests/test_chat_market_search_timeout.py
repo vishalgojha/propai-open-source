@@ -205,7 +205,7 @@ def test_execute_tool_market_search_returns_valid_json():
 
 def test_normalize_real_phone_is_defined_and_works():
     assert ai_chat_engine._normalize_real_phone("+919000000074") == "9000000074"
-    assert ai_chat_engine._normalize_real_phone("9000000098") == "9000000074"
+    assert ai_chat_engine._normalize_real_phone("09000000306") == "9000000074"
     assert ai_chat_engine._normalize_real_phone("9000000074") == "9000000074"
     assert ai_chat_engine._normalize_real_phone("+1 555 1234") == ""
     assert ai_chat_engine._normalize_real_phone("") == ""

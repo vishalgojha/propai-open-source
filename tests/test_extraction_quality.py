@@ -52,7 +52,7 @@ def test_transport_identity_drops_ungrounded_secondary_broker_metadata():
         {
             "broker_name": "WhatsApp Sender",
             "broker_company": "Invented Realty",
-            "broker_rera_number": "A9000000101",
+            "broker_rera_number": "A99000000308",
             "_broker_name_from_transport": True,
         },
         "Available 3 BHK for rent in Bandra West\nRent: 1.2 lakh",

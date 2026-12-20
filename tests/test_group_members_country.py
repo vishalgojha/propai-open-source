@@ -20,4 +20,4 @@ def test_already_international_passes_through():
 
 
 def test_jid_country_must_match_the_stored_number():
-    assert _member_phone_international("9000000074", "9000000033@s.whatsapp.net") == ""
+    assert _member_phone_international("9000000074", "449000000301@s.whatsapp.net") == ""

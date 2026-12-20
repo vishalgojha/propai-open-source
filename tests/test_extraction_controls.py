@@ -168,7 +168,7 @@ def test_gate_refuses_a_row_that_names_a_different_phone():
     storage = _gate([_connection()])
 
     assert SupabaseStorage.is_extraction_allowed_for_source(
-        storage, "tenant-a", broker_id="propai-whatsmeow", instance="919000000097"
+        storage, "tenant-a", broker_id="propai-whatsmeow", instance="919000000202"
     ) is False
 
 

@@ -161,7 +161,7 @@ def _install(monkeypatch, tables):
     ("Call 9000000057 9000000058 9000000059", "Call [number hidden]"),
     # 00-prefixed international format.
     ("Reach 0091 90000 00057 today", "Reach [number hidden] today"),
-    ("Reach 9000000096 today", "Reach [number hidden] today"),
+    ("Reach 00919000000305 today", "Reach [number hidden] today"),
     # wa.me links carry the number in digits.
     ("share wa.me/919000000057 please", "share wa.me/[number hidden] please"),
 ])
@@ -253,7 +253,7 @@ def test_suffixed_jid_does_not_broaden_to_other_tenants(monkeypatch):
 def test_suffix_match_does_not_accept_longer_numbers(monkeypatch):
     # The colon must come right after the device digits: a longer number that
     # merely starts with them is a different device.
-    _contacts(monkeypatch, [{"their_jid": "9198@s.whatsapp.net", "our_jid": "9000000100:3@s.whatsapp.net", "full_name": "Testperson"}])
+    _contacts(monkeypatch, [{"their_jid": "9198@s.whatsapp.net", "our_jid": "9199000000307:3@s.whatsapp.net", "full_name": "Testperson"}])
     assert _saved_dm_contact_name("t1", "9198@s.whatsapp.net", "", {}, {}) == UNNAMED_DM_CONTACT
 
 

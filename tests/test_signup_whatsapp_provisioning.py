@@ -59,7 +59,7 @@ def test_signup_phone_still_registers_real_number_and_directory(monkeypatch):
     monkeypatch.setattr(common, "storage", storage)
 
     common._ensure_signup_whatsapp_phone(
-        {"user_metadata": {"phone": "9000000098"}}, "org-1"
+        {"user_metadata": {"phone": "09000000306"}}, "org-1"
     )
 
     assert storage.connections[0]["phone_number"] == "919000000074"
