@@ -283,6 +283,32 @@ grant execute on function public.external_raw_message_search(uuid, text, timesta
 grant execute on function public.propai_query_sql(text, jsonb) to service_role;
 grant execute on function public.propai_run_sql(text, jsonb) to service_role;
 
+-- The eight typed card tables, the typed_cards view and its search function
+-- are in 15-typed-cards.sql, which docker compose applies right after this
+-- file. That file is GENERATED from storage/supabase.py's
+-- TYPED_OBSERVATION_INPUT_COLUMNS (the columns the writer sends) and the
+-- table names in _typed_route: regenerate it rather than hand-editing it.
+
+-- ── Ingest: WhatsApp connections ─────────────────────────────────────────
+-- The ingest webhook resolves a tenant from this table by broker_id and refuses
+-- the message when there is no active connection. One row is seeded for the
+-- self-host workspace so a fresh clone can post to /webhook without editing SQL.
+create table if not exists public.org_whatsapp_connections (
+    id bigserial primary key,
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    broker_id text not null,
+    phone_number text not null default '',
+    instance_name text not null default '',
+    is_active boolean not null default true,
+    self_chat_enabled boolean not null default false,
+    extraction_status text not null default 'active',
+    created_at timestamptz not null default now()
+);
+create unique index if not exists idx_org_whatsapp_connections_broker
+    on public.org_whatsapp_connections(broker_id);
+grant select, insert, update, delete on public.org_whatsapp_connections to service_role;
+grant usage, select on sequence public.org_whatsapp_connections_id_seq to service_role;
+
 -- ── Usage events ──────────────────────────────────────────────────────────
 -- The MCP server records one row per successful assistant search, so assistant
 -- usage can be counted apart from app usage. Same shape as

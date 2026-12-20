@@ -19,6 +19,12 @@ values
   ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', 'Self-host key', 'ppai_', '39c2b52b1c894c9a03fb087a78ae0c716924304336a86139541dc1d746024ce0', array['raw_messages:read','inventory:read','requirements:read','matches:read'])
 on conflict (id) do nothing;
 
+insert into public.org_whatsapp_connections
+  (organization_id, broker_id, phone_number, instance_name, is_active, self_chat_enabled, extraction_status)
+values
+  ('11111111-1111-4111-8111-111111111111', 'propai-whatsmeow', '9000000093', 'propai-whatsmeow', true, false, 'active')
+on conflict (broker_id) do nothing;
+
 truncate table public.raw_messages restart identity;
 
 insert into public.raw_messages (tenant_id, group_name, sender, sender_jid, sender_phone, message, message_hash, timestamp, source, is_group, message_uid, processed)

@@ -20,6 +20,7 @@ services:
       POSTGRES_DB: propai
     volumes:
       - ./selfhost/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+      - ./selfhost/typed_cards.sql:/docker-entrypoint-initdb.d/15-typed-cards.sql:ro
       - ./selfhost/seed.sql:/docker-entrypoint-initdb.d/20-seed.sql:ro
       - propai-db:/var/lib/postgresql/data
     healthcheck:
