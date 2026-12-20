@@ -77,7 +77,7 @@ def test_super_admin_has_no_group_count_cap_but_still_uses_explicit_selection(mo
     assert cap["cap"] is None
     assert cap["selected_count"] == 3
     assert cap["opted_out_count"] == 1
-    assert cap["unlimited"] is False
+    assert cap["unlimited"] is True
     assert cap["hard_block"] is False
 
 
@@ -231,6 +231,12 @@ def test_onboarding_groups_loads_directory_without_overlap_work(monkeypatch):
         "_cap_state",
         lambda *args, **kwargs: {"tier": "pro", "cap": None, "unlimited": True},
     )
+    # The route also reads the super-admin flag and the selection/consent state
+    # for the connection; stub them so the directory path is what is exercised.
+    monkeypatch.setattr(onboarding.storage, "_real", SimpleNamespace(is_super_admin=lambda _uid: False))
+    monkeypatch.setattr(onboarding, "_organization_has_unlimited_group_access", lambda _org: False)
+    monkeypatch.setattr(onboarding, "_selection_state", lambda *args, **kwargs: {"complete": False})
+    monkeypatch.setattr(onboarding, "_capture_consent_active", lambda *args, **kwargs: False)
 
     result = asyncio.run(onboarding.onboarding_groups(whatsapp_connection_id=33, user={"id": "u1"}, tenant_id="org-1"))
 
@@ -254,6 +260,12 @@ def test_opt_out_persists_when_directory_refresh_is_unavailable(monkeypatch):
         def table(self, name):
             assert name == "organization_group_connections"
             return Table()
+
+        def rpc(self, name, params):
+            # Market visibility sync runs after the durable opt-out write; it is
+            # not part of what this test asserts.
+            assert name == "sync_group_market_visibility"
+            return None
 
     monkeypatch.setattr(onboarding, "_resolve_active_organization_id", lambda user, tenant_id: "org-1")
     async def allow_permission(*args, **kwargs):

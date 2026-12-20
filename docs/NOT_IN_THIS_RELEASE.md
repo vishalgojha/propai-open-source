@@ -20,6 +20,9 @@ line per thing, so a reader does not have to guess which they are looking at.
 
 - **The hosted multi-tenant app.** No sign-in, no Supabase Auth, no broker web
   app in the self-host profile, no admin screens over usage, no billing.
+- **The built-in PropAI assistant.** `POST /api/ai/chat` answers 410: the
+  owner retired it (paid provider cost) in favour of an external agent over
+  MCP. Its persistence test is gone with it.
 - **The retired agent surfaces.** `routers.social_flow._openclaw_agent_config` is
   gone with them; `tests/test_social_flow_openclaw.py` skips with that reason.
 - **Parts of the Go ingest client.** `services/whatsmeow-ingestor/dm_capture.go`

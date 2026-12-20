@@ -69,3 +69,36 @@ def test_persistence_helper_marks_missing_structured_locality():
     assert out.get("locality_id") is None
     assert out["locality_match_status"] == "missing"
     assert out["locality_confidence"] == "low"
+
+
+def test_persistence_helper_rejects_a_locality_absent_from_a_supplied_source():
+    row = {"validation_flags": []}
+
+    out = _apply_structured_locality_decision(
+        row,
+        {"locality": {"raw_mention": "Pali-Hill", "resolved_locality": "Bandra West"}},
+        _resolver(),
+        "3 BHK at Worli sea face, 12th floor, 6.5 Cr",
+    )
+
+    assert out.get("locality_id") is None
+    assert out["locality_match_status"] == "unmatched"
+    assert "locality_not_source_grounded" in out["validation_flags"]
+
+
+def test_persistence_helper_does_not_treat_a_missing_raw_mention_as_text():
+    """A resolved-only locality must not become the literal string "None"."""
+    row = {"validation_flags": []}
+
+    out = _apply_structured_locality_decision(
+        row,
+        {"locality": {"resolved_locality": "Bandra West"}},
+        _resolver(),
+        "3 BHK in Bandra West, Pali Hill, 6.5 Cr",
+    )
+
+    # The guard must not read the absent raw mention as the text "None" and
+    # reject a resolution the source does support. Whether "Bandra West" alone
+    # names a sub-locality is the resolver's decision, not this guard's.
+    assert "locality_not_source_grounded" not in out["validation_flags"]
+    assert out["locality_match_status"] == "unmatched"  # gazetteer: canonical-only name, no sub-locality row

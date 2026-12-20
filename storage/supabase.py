@@ -2916,10 +2916,19 @@ def _apply_structured_locality_decision(data: dict, ai: dict, resolver, source_t
     """Apply an exact structured locality decision before typed persistence."""
     if data.get("locality_id") not in (None, ""):
         return data
-    ai_locality = str((ai.get("locality") or {}).get("raw_mention") if isinstance(ai.get("locality"), dict) else ai.get("locality") or "").strip()
+    locality_obj = ai.get("locality") if isinstance(ai.get("locality"), dict) else {}
+    raw_mention = locality_obj.get("raw_mention") if locality_obj else ai.get("locality")
+    # A structured locality can carry a resolved name and no raw mention. The
+    # missing value must read as empty: str(None) is "None", which then looked
+    # like an ungrounded locality and dropped a correct resolution.
+    ai_locality = str(raw_mention or "").strip()
     normalized_source = re.sub(r"[^a-z0-9]+", " ", source_text.casefold()).strip()
     normalized_locality = re.sub(r"[^a-z0-9]+", " ", ai_locality.casefold()).strip()
-    if normalized_locality and normalized_locality not in normalized_source:
+    # Grounding needs something to ground against. A card with no stored source
+    # slice (an API import, a manual entry) has no evidence to contradict, so
+    # the resolver's own decision stands instead of every locality being
+    # marked unsupported and losing its gazetteer id.
+    if normalized_source and normalized_locality and normalized_locality not in normalized_source:
         data["locality_match_status"] = "unmatched"
         data["locality_confidence"] = "unsupported"
         data["validation_flags"] = list(dict.fromkeys(
@@ -2934,7 +2943,7 @@ def _apply_structured_locality_decision(data: dict, ai: dict, resolver, source_t
         resolved = re.sub(
             r"[^a-z0-9]+", " ", str(decision.get("resolved_locality") or "").casefold()
         ).strip()
-        if resolved and resolved not in normalized_source:
+        if normalized_source and resolved and resolved not in normalized_source:
             data["locality_match_status"] = "unmatched"
             data["locality_confidence"] = "unsupported"
             data["validation_flags"] = list(dict.fromkeys(

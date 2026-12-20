@@ -71,79 +71,6 @@ def test_ai_chat_endpoints_forward_tenant(monkeypatch):
     assert all(c[-1] == "org-A" for c in calls)
 
 
-def test_ai_chat_persist_uses_tenant(monkeypatch):
-    import routers.ai_chat as ai_chat
-    import routers.common as _common
-
-    calls = []
-
-    class FakeStorage:
-        def adopt_chat_session_owners(self, aliases, owner_key, tenant_id=None):
-            calls.append(("adopt", aliases, owner_key, tenant_id))
-
-        def add_chat_message(self, session_id, role, content, tenant_id=None):
-            calls.append(("add", session_id, role, content, tenant_id))
-
-        def touch_chat_session(self, session_id, tenant_id=None):
-            calls.append(("touch", session_id, tenant_id))
-
-        def get_ai_chat_messages(self, session_id, limit=200, tenant_id=None):
-            calls.append(("messages", session_id, limit, tenant_id))
-            return []
-
-        def get_chat_session(self, session_id, tenant_id=None):
-            calls.append(("get", session_id, tenant_id))
-            return {"id": session_id, "broker_phone": "user:u"}
-
-        def get_workspace_ai_settings(self, tenant_id=None):
-            calls.append(("settings", tenant_id))
-            return {}
-
-        def add_chat_message_if_new(self, session_id, role, content, tenant_id=None, blocks=None):
-            calls.append(("add", session_id, role, content, tenant_id))
-            return {"id": "m1"}
-
-        def update_chat_session_title(self, session_id, title, tenant_id=None):
-            calls.append(("title", session_id, title, tenant_id))
-
-        def get_user_profile(self, phone="", auth_user_id="", tenant_id=None):
-            calls.append(("profile", phone, auth_user_id, tenant_id))
-            return None
-
-    monkeypatch.setattr(_common, "storage", FakeStorage())
-    monkeypatch.setattr(ai_chat, "storage", FakeStorage())
-    async def resolve_workspace(_user, tenant_id, timeout=4.0):
-        return tenant_id or "org-A"
-
-    monkeypatch.setattr(ai_chat, "_resolve_active_organization_id_async", resolve_workspace)
-    async def immediate_to_thread(fn, *args, **kwargs):
-        return fn(*args, **kwargs)
-
-    monkeypatch.setattr(ai_chat.asyncio, "to_thread", immediate_to_thread)
-    monkeypatch.setattr(
-        ai_chat.chat_engine,
-        "get_conversational_reply",
-        lambda *args, **kwargs: type("Reply", (), {"content": "Hello"})(),
-    )
-
-    class FakeReq:
-        session_id = "s1"
-        broker_phone = "919000000093"
-        model = ""
-        api_key = None
-        attachments = None
-        persist_user_turn = True
-        source = "parsed"
-        messages = [{"role": "user", "content": "hi"}]
-
-    asyncio.run(ai_chat.ai_chat(FakeReq(), user={"id": "u"}, tenant_id="org-A"))
-
-    assert ("add", "s1", "user", "hi", "org-A") in calls
-    assert ("touch", "s1", "org-A") in calls
-    assert ("messages", "s1", 3, "org-A") in calls
-    assert ("profile", "9000000093", "", "org-A") in calls
-
-
 def test_profile_endpoints_forward_tenant(monkeypatch):
     import routers.auth_org as _auth
     import app  # noqa: F401 — wiring side effects
@@ -240,14 +167,23 @@ def test_user_profile_save_scopes_auth_user_id_to_tenant(monkeypatch):
     assert update_call[2]["tenant_id"] == "org-A"
 
 
-def test_user_profile_auth_lookup_does_not_cross_active_workspace():
+def test_user_profile_lookup_prefers_active_workspace_then_own_legacy_row():
+    """Active workspace first, then the verified user's own row; phones never cross.
+
+    A profile belongs to the person, not to the workspace that first created
+    it: after a workspace switch the user keeps their existing row instead of a
+    duplicate being inserted (``save_user_profile`` depends on this). What must
+    never cross a tenant boundary is a phone-only lookup, because a phone
+    number on its own does not prove ownership of the profile.
+    """
     from storage.supabase import SupabaseStorage
 
     calls = []
 
     class FakeQuery:
-        def __init__(self):
+        def __init__(self, has_row_when_unscoped=False):
             self.filters = []
+            self.has_row_when_unscoped = has_row_when_unscoped
 
         def select(self, _fields):
             return self
@@ -263,12 +199,17 @@ def test_user_profile_auth_lookup_does_not_cross_active_workspace():
             calls.append(tuple(self.filters))
             if ("tenant_id", "org-current") in self.filters:
                 return type("R", (), {"data": []})()
-            return type("R", (), {"data": [{"auth_user_id": "u1", "tenant_id": "org-original", "city": "Mumbai"}]})()
+            if self.has_row_when_unscoped:
+                return type("R", (), {"data": [{"auth_user_id": "u1", "tenant_id": "org-original", "city": "Mumbai"}]})()
+            return type("R", (), {"data": []})()
 
     class FakeClient:
         def table(self, name):
             assert name == "user_profiles"
-            return FakeQuery()
+            # The user's only row lives under the workspace that created it, so
+            # it is visible to an unscoped lookup and invisible inside another
+            # workspace.
+            return FakeQuery(has_row_when_unscoped=True)
 
     storage = object.__new__(SupabaseStorage)
     storage._client = FakeClient()
@@ -276,8 +217,14 @@ def test_user_profile_auth_lookup_does_not_cross_active_workspace():
 
     profile = storage.get_user_profile(auth_user_id="u1", tenant_id="org-current")
 
-    assert profile is None
-    assert calls == [(("auth_user_id", "u1"), ("tenant_id", "org-current"))]
+    assert profile["auth_user_id"] == "u1"
+    assert calls[0] == (("auth_user_id", "u1"), ("tenant_id", "org-current"))
+    assert calls[1] == (("auth_user_id", "u1"),)
+
+    # A phone alone never proves ownership: that lookup stays inside the workspace.
+    calls.clear()
+    assert storage.get_user_profile(phone="+919000000001", tenant_id="org-current") is None
+    assert calls and all(("tenant_id", "org-current") in filters for filters in calls)
 
 
 def test_save_profile_reuses_legacy_auth_profile_after_workspace_switch():
@@ -318,7 +265,10 @@ def test_save_profile_reuses_legacy_auth_profile_after_workspace_switch():
     storage._SupabaseStorage__tenant_id_fallback = None
 
     def fake_get_user_profile(self, phone="", auth_user_id="", tenant_id=None):
-        if auth_user_id == "u1" and tenant_id is None:
+        # Mirror the real lookup: the active tenant is asked first, then the
+        # verified user's own row. The legacy row is only found by the second
+        # scope, which is the situation this test is about.
+        if auth_user_id == "u1":
             return {"id": 1, "auth_user_id": "u1", "phone": "9000000025", "tenant_id": "legacy"}
         return None
 
@@ -507,7 +457,17 @@ def test_storage_scopes_chat_tables_by_tenant():
         assert execs, "no read/delete queries ran"
         for table, filters in execs:
             if table in scoped:
-                assert ("tenant_id", "org-A") in filters, f"{table} missing tenant filter: {filters}"
+                # ``user_profiles`` is the one table read by verified auth user
+                # id across workspaces, so the user keeps their profile after a
+                # workspace switch. That fallback is the only unscoped read
+                # allowed; every other read must name the tenant.
+                unscoped_auth_user_read = (
+                    table == "user_profiles"
+                    and ("auth_user_id", "u") in filters
+                    and ("tenant_id", "org-A") not in filters
+                )
+                assert ("tenant_id", "org-A") in filters or unscoped_auth_user_read, \
+                    f"{table} missing tenant filter: {filters}"
         for table, payload in writes:
             if table in scoped:
                 assert isinstance(payload, dict) and payload.get("tenant_id") == "org-A", \

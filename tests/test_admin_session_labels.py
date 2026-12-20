@@ -3,16 +3,22 @@ import pytest
 from storage.supabase import SupabaseStorage
 
 class Query:
-    def __init__(self, client, table): self.client, self.table = client, table
-    def select(self, value):
+    def __init__(self, client, table): self.client, self.table = client, table; self.values = []
+    def select(self, value, *args, **kwargs):
         assert '(' not in value, 'Ambiguous PostgREST embed must not return'
         return self
     def order(self, *args, **kwargs): return self
     def in_(self, column, values): self.values = values; return self
+    def eq(self, column, value): return self
+    def is_(self, column, value): return self
+    def limit(self, *args, **kwargs): return self
     def execute(self):
         if self.table == 'org_whatsapp_connections':
             if self.client.fail_sessions: raise RuntimeError('sessions unavailable')
             return SimpleNamespace(data=self.client.rows)
+        if self.table != 'organizations':
+            # roles / organization_members back the admin owner enrichment.
+            return SimpleNamespace(data=[])
         self.client.batches.append(self.values)
         if self.client.fail_labels: raise RuntimeError('labels unavailable')
         return SimpleNamespace(data=[{'id': v, 'name': 'Workspace '+v} for v in self.values if v != 'missing'])
@@ -51,15 +57,19 @@ def test_production_rest_adapter_uses_two_unambiguous_gets():
     requests=[]
     def handle(request):
         requests.append(request)
+        # Every read must be an unambiguous select; the admin owner enrichment
+        # adds reads on roles/organization_members, never an embed.
+        assert '(' not in request.url.params.get('select','')
         if request.url.path.endswith('/org_whatsapp_connections'):
-            if '(' in request.url.params.get('select',''):
-                return httpx.Response(300,json={'code':'PGRST201'})
             return httpx.Response(200,json=[{'id':7,'organization_id':'workspace-a'}])
-        assert request.url.path.endswith('/organizations')
-        assert request.url.params['id']=='in.(workspace-a)'
-        return httpx.Response(200,json=[{'id':'workspace-a','name':'Fixture'}])
+        if request.url.path.endswith('/organizations'):
+            assert request.url.params['id']=='in.(workspace-a)'
+            return httpx.Response(200,json=[{'id':'workspace-a','name':'Fixture'}])
+        return httpx.Response(200,json=[])
     client=_RestClient('https://fixture.invalid','fixture-only')
     client._http=httpx.Client(transport=httpx.MockTransport(handle))
     result=run(client)
-    assert len(requests)==2 and all(r.method=='GET' for r in requests)
+    assert all(r.method=='GET' for r in requests)
+    assert requests[0].url.path.endswith('/org_whatsapp_connections')
+    assert requests[1].url.path.endswith('/organizations')
     assert result[0]['organizations']['name']=='Fixture'

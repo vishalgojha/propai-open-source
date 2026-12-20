@@ -30,7 +30,9 @@ def test_super_admin_my_deals_does_not_require_duplicate_team_member(monkeypatch
         )
     )
 
-    assert result == [{"id": 1}]
+    # The route decorates every deal with the matching-approval flag; with no
+    # approvals table reachable it reports the deal as not approved.
+    assert result == [{"id": 1, "approved_for_matching": False}]
     assert calls == [(25, "selected-workspace", None, "platform-admin")]
 
 
@@ -138,7 +140,9 @@ def test_raw_outgoing_and_phone_sent_self_chat_are_owned_deals():
     )
     assert _raw_message_owned_by_user(
         self_chat,
-        owner_phones={"9000000301"},
+        # The connection's own number is 919000000032; the self-chat's remote
+        # JID is that same number, which is what proves ownership.
+        owner_phones={"9000000032"},
         allowed_broker_ids={"phone-owner"},
     )
 
@@ -177,4 +181,4 @@ def test_legacy_owner_without_team_member_uses_only_single_connection():
     )
 
     assert broker_ids == {"phone-owner"}
-    assert phones == {"9000000301"}
+    assert phones == {"9000000032"}  # the single connection's own number
