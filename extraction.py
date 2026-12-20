@@ -4116,11 +4116,13 @@ def _slice_blocks_for_ai_items(msg_text: str, ai_items: list) -> list[str]:
             if best_score <= 0 and non_footer:
                 best_index = non_footer[min(item_index, len(non_footer) - 1)]
             else:
-                start = last_index if last_index is not None else 0
+                # last_index can be a LINE index from the line matcher above,
+                # so comparing it with block indices silently dropped the
+                # footer region and fell back to the whole broadcast: the
+                # footer item then looked like a complete card.
                 footer_region = "\n".join(
                     str(blocks[index].get("text") or "")
                     for index in sorted(footer_indices)
-                    if index >= start
                 ).strip()
                 result.append(footer_region or msg_text)
                 last_index = None
