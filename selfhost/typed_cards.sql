@@ -1085,3 +1085,189 @@ $function$;
 grant select on public.typed_cards to service_role;
 grant execute on function public.external_typed_card_search(uuid, text, integer, integer) to service_role;
 
+
+-- ── The views the assistant tools read ─────────────────────────────────
+-- market_search, requirement_search and listing_get read PostgREST directly
+-- (apps/mcp/src/data.ts), from these three views. Their column sets are the
+-- select, filter and order columns those query builders use, enumerated from
+-- data.ts, so a call cannot 400 on a column the view does not have.
+--
+--   listings_unified      id, tenant_id, raw_message_id, latest_raw_message_id,
+--                         intent, transaction_type, property_type, bhk, price,
+--                         price_unit, area_sqft, furnishing, building_name,
+--                         micro_market, location_label, broker_name,
+--                         broker_phone, created_at, first_seen, last_seen
+--   requirements_unified  id, tenant_id, raw_message_id, req_type, building_name,
+--                         micro_market, broker_name, broker_phone, bhk_options,
+--                         budget_min, budget_max, carpet_area_min_sqft,
+--                         carpet_area_max_sqft, status, created_at
+--   parsed_output_unified id, tenant_id, raw_message_id, listing_index, intent,
+--                         transaction_type, bhk, area, locality_raw,
+--                         locality_resolved, location_raw, micro_market,
+--                         building_name, broker_id, broker_name, broker_phone,
+--                         created_at
+--
+-- Where a legacy column has no exact source it is mapped, not invented:
+-- price/price_unit are the transaction's own money column (asking price, monthly
+-- rent, or the requirement's budget ceiling); area_sqft is carpet_area_sqft on a
+-- listing and area_max_sqft on a requirement; location_label is the locality the
+-- extractor recorded for that card; first_seen is the row's created_at and
+-- last_seen is last_seen_at. A column the route does not carry (BHK on a
+-- commercial card, furnishing on a commercial card) is null rather than absent.
+-- A filter on a column outside the lists above is a 400 the caller can see, not
+-- an ignored filter.
+
+create or replace view public.listings_unified as
+  select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
+         upper(transaction_type) as intent, transaction_type,
+         asset_type as property_type,
+         bhk::text as bhk, total_asking_price as price, 'total'::text as price_unit,
+         carpet_area_sqft as area_sqft, furnishing_status as furnishing,
+         building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         coalesce(locality_raw, locality_resolved, micro_market) as location_label,
+         broker_name as broker_name, broker_phone as broker_phone,
+         created_at, created_at as first_seen, last_seen_at as last_seen,
+         'residential_sale_listings'::text as card_table
+  from public.residential_sale_listings
+union all
+  select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
+         upper(transaction_type) as intent, transaction_type,
+         asset_type as property_type,
+         bhk::text as bhk, monthly_rent as price, 'month'::text as price_unit,
+         carpet_area_sqft as area_sqft, furnishing_status as furnishing,
+         building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         coalesce(locality_raw, locality_resolved, micro_market) as location_label,
+         broker_name as broker_name, broker_phone as broker_phone,
+         created_at, created_at as first_seen, last_seen_at as last_seen,
+         'residential_rent_listings'::text as card_table
+  from public.residential_rent_listings
+union all
+  select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
+         upper(transaction_type) as intent, transaction_type,
+         coalesce(commercial_use_type, asset_type) as property_type,
+         null as bhk, total_asking_price as price, 'total'::text as price_unit,
+         carpet_area_sqft as area_sqft, null as furnishing,
+         building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         coalesce(locality_raw, locality_resolved, micro_market) as location_label,
+         broker_name as broker_name, broker_phone as broker_phone,
+         created_at, created_at as first_seen, last_seen_at as last_seen,
+         'commercial_sale_listings'::text as card_table
+  from public.commercial_sale_listings
+union all
+  select id, tenant_id, raw_message_id, raw_message_id as latest_raw_message_id,
+         upper(transaction_type) as intent, transaction_type,
+         coalesce(commercial_use_type, asset_type) as property_type,
+         null as bhk, monthly_rent as price, 'month'::text as price_unit,
+         carpet_area_sqft as area_sqft, null as furnishing,
+         building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         coalesce(locality_raw, locality_resolved, micro_market) as location_label,
+         broker_name as broker_name, broker_phone as broker_phone,
+         created_at, created_at as first_seen, last_seen_at as last_seen,
+         'commercial_rent_listings'::text as card_table
+  from public.commercial_rent_listings;
+
+create or replace view public.requirements_unified as
+  select id, tenant_id, raw_message_id, 'residential_sale_requirements'::text as req_type, building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         broker_name as broker_name, broker_phone as broker_phone,
+         bhk_options as bhk_options, budget_min as budget_min, budget_max as budget_max,
+         carpet_area_min_sqft as carpet_area_min_sqft, carpet_area_max_sqft as carpet_area_max_sqft,
+         status as status, created_at
+  from public.residential_sale_requirements
+union all
+  select id, tenant_id, raw_message_id, 'residential_rent_requirements'::text as req_type, building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         broker_name as broker_name, broker_phone as broker_phone,
+         bhk_options as bhk_options, budget_min as budget_min, budget_max as budget_max,
+         carpet_area_min_sqft as carpet_area_min_sqft, carpet_area_max_sqft as carpet_area_max_sqft,
+         status as status, created_at
+  from public.residential_rent_requirements
+union all
+  select id, tenant_id, raw_message_id, 'commercial_sale_requirements'::text as req_type, building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         broker_name as broker_name, broker_phone as broker_phone,
+         bhk_options as bhk_options, budget_min as budget_min, budget_max as budget_max,
+         carpet_area_min_sqft as carpet_area_min_sqft, carpet_area_max_sqft as carpet_area_max_sqft,
+         status as status, created_at
+  from public.commercial_sale_requirements
+union all
+  select id, tenant_id, raw_message_id, 'commercial_rent_requirements'::text as req_type, building_name as building_name,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         broker_name as broker_name, broker_phone as broker_phone,
+         bhk_options as bhk_options, budget_min as budget_min, budget_max as budget_max,
+         carpet_area_min_sqft as carpet_area_min_sqft, carpet_area_max_sqft as carpet_area_max_sqft,
+         status as status, created_at
+  from public.commercial_rent_requirements;
+
+create or replace view public.parsed_output_unified as
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk::text as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.residential_sale_listings
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk::text as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.residential_rent_listings
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, null as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.commercial_sale_listings
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, null as bhk, carpet_area_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.commercial_rent_listings
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.residential_sale_requirements
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.residential_rent_requirements
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.commercial_sale_requirements
+union all
+  select id, tenant_id, raw_message_id, listing_index, upper(transaction_type) as intent,
+         transaction_type, bhk_options[1]::text as bhk, area_max_sqft as area, locality_raw as locality_raw,
+         locality_resolved as locality_resolved, locality_raw as location_raw,
+         coalesce(micro_market, locality_resolved, locality_raw) as micro_market,
+         building_name as building_name, broker_id as broker_id,
+         broker_name as broker_name, broker_phone as broker_phone, created_at
+  from public.commercial_rent_requirements;
+
+grant select on public.listings_unified to service_role;
+grant select on public.requirements_unified to service_role;
+grant select on public.parsed_output_unified to service_role;
