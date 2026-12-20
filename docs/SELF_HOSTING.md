@@ -1,188 +1,208 @@
 # Self-hosting PropAI
 
-This is for someone who has never seen this codebase. It tells you what to install, in what order, and what will not work out of the box.
+This is the short path: one command, plain Postgres, no Supabase and no cloud
+account. It gives you a working search over a seeded set of WhatsApp broker
+messages, served by the same API and MCP code the product runs.
 
-Read the status line first: this guide has been exercised on a laptop (API, migrations against a real Supabase project, both web builds) but not end to end against a brand new Supabase project, and the Docker images have not been built. Treat your first deploy as the first real test. Everything below that was not run is marked.
+It is not the whole product. Read [What this does not do](#what-this-does-not-do)
+before you plan anything on top of it.
+
+Everything below was run on a stock Linux machine against Postgres 16 and
+PostgREST 12.2.3. Where something did not work the first time, the guide says
+what broke and what fixed it.
 
 ## What you need
 
-- A Linux machine or Mac with Python 3.11 or newer, Node 20 or newer, git.
-- A Supabase project. PropAI is built on Supabase specifically, not just Postgres: it uses `auth.users`, storage buckets, `pgvector` and `pg_trgm`, and row-level security policies that reference `auth.uid()`. A bare Postgres will not run the migrations.
-- About 30 minutes.
+- Docker with Compose v2 (`docker compose version` should print a version).
+- About 2 GB of disk and a free port 8000 and 3000.
+- Ten minutes the first time, most of it image builds.
 
-## 1. Get the code
+You do not need a Supabase account, an API key from anyone, or a WhatsApp
+connection.
+
+## Run it
 
 ```bash
 git clone <this repo> propai
 cd propai
+docker compose up
 ```
 
-## 2. Create the database
+Four containers start:
 
-Create a project at supabase.com. Note the project ref (the subdomain of your project URL).
-
-```bash
-npm install -g supabase        # or use the standalone binary
-supabase link --project-ref <your-project-ref>
-supabase db push
-```
-
-`supabase/migrations/` holds 400+ migration files. They are ordered and idempotent enough to run in sequence; `db push` applies them in filename order. Expect this to take several minutes.
-
-Two things to check afterwards in the Supabase dashboard:
-
-- **Extensions.** `vector`, `pg_trgm` and `pgcrypto` must be enabled (Database → Extensions). Most migrations assume them; a few will fail without them.
-- **Storage buckets.** The app reads and writes `whatsapp-media` (message media) and `private-crm` (broker CRM uploads). Create both as private buckets if the migrations did not.
-
-The migrations seed a `roles` table including an `owner` role. The first account created through the app in a new organisation gets that role; the admin screens under `/admin` check it.
-
-## 3. Configure
-
-```bash
-cp .env.example .env
-```
-
-Fill in at least:
-
-| Variable | Where it comes from |
+| Container | What it is |
 |---|---|
-| `SUPABASE_URL` | Supabase → Project settings → API |
-| `SUPABASE_SERVICE_KEY` | same page, `service_role` key. Server-side only |
-| `SUPABASE_JWT_SECRET` | Project settings → API → JWT settings |
-| `NEXT_PUBLIC_SUPABASE_URL` | same as `SUPABASE_URL` |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the `anon` key |
-| `FRONTEND_URL` | where the broker app will be served |
-| `PROPAI_INTERNAL_TOKEN` | any long random string you generate |
+| `db` | Postgres 16. On first start it applies `selfhost/schema.sql` and then `selfhost/seed.sql`. |
+| `rest` | PostgREST 12.2.3, the HTTP layer over Postgres that the application code talks to. |
+| `api` | The FastAPI service, on http://localhost:8000. |
+| `mcp` | The MCP server, on http://localhost:3000. |
 
-`openssl rand -hex 32` is fine for the internal tokens. The API reads its configuration from the process environment; the Next.js apps read `NEXT_PUBLIC_*` at build time, so set them before building.
+Wait until `api` logs `Application startup complete`. The first `docker compose
+up` builds two images, so give it a few minutes.
 
-Everything else in `.env.example` is optional. The deterministic parser and search work without any model keys; LLM extraction and semantic search only switch on when you give them a key and set `EXTRACTION_MODE` accordingly.
+## Check that it works
 
-## 4. Run the API
-
-```bash
-python3.11 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app:app --host 127.0.0.1 --port 8000
-```
-
-Check it:
+The seed creates one workspace, one API key and 300 synthetic broker messages
+spread over the last 20 days. Ask for messages mentioning BKC:
 
 ```bash
-curl -s localhost:8000/health
-curl -s localhost:8000/openapi.json | head -c 200
+curl -s "http://localhost:8000/api/external/v1/messages/search?q=BKC&limit=2" \
+  -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
 ```
 
-`/docs` gives you the interactive API browser. This part was verified: the API imports and serves about 500 routes with placeholder configuration.
+You should get JSON back that starts like this:
 
-## 5. Run the workers
+```json
+{
+  "results": [
+    {
+      "id": 299,
+      "group_name": "Khar Santacruz Deals",
+      "sender": "Priya Nair",
+      "sender_phone": "9000000016",
+      "message": "1 BHK available on rent in Ten BKC, BKC. 1620 sqft, fully furnished. Rent ₹0.59 Lakh/month. Brokerage applicable.",
+      "timestamp": "2026-12-20T14:30:33+05:30",
+      "is_group": true,
+      "untrusted_text": "<<<UNTRUSTED_THIRD_PARTY_DATA ... >>>"
+    }
+  ],
+  "count": 2,
+  "has_more": true
+}
+```
 
-Workers do the extraction, matching and enrichment. Each is a plain Python process started from the repository root with the same environment as the API:
+A few things worth noticing in that response, because they are the product's
+actual behaviour and not test scaffolding:
+
+- `message` is the sanitised text and `untrusted_text` is the same text fenced
+  as third-party data. The API never presents a broker's message as an
+  instruction.
+- `has_more` and `next_cursor` page through results with a keyset, so a term
+  with many hits does not time out.
+- `query.terms` shows how the search split your words; every term has to appear
+  somewhere in the message, sender, phone or group name.
+
+If you get `{"detail":"Not Found"}`, the path is wrong: the route is
+`/api/external/v1/messages/search`, not `.../raw-messages/search`.
+
+If you get `invalid_token`, the database was not seeded, or it was seeded
+before `selfhost/seed.sql` existed. `docker compose down -v` and `docker compose
+up` again rebuilds it from scratch.
+
+## Use it from an assistant (MCP)
+
+The MCP server has 82 tools. In this profile only the read-only ones work,
+because there is no sign-in and no capture pipeline.
+
+Two transports are available, and only one of them works here:
+
+**stdio (this is the one to use).** It takes the caller's identity from the
+environment instead of a login:
 
 ```bash
-python3 extraction_worker.py --poll 5        # parses new messages into typed records
-python3 worker.py                            # general background jobs
-python3 scheduler.py                         # scheduled jobs: freshness, reminders
-python3 matching/worker.py                   # requirement ↔ listing matching
-python3 semantic_embedding_worker.py         # optional, needs an embedding key
-python3 building_enrichment_worker.py        # optional, needs a Places key
+docker compose run --rm -i mcp node dist/stdio.js
 ```
 
-Run them under systemd, supervisor or a container orchestrator. They are safe to restart; they poll the database rather than holding queue state.
+It speaks MCP over stdin/stdout. A minimal client, from the repo root:
 
-Not verified: running these against a fresh database with live traffic.
+```js
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-## 6. Run the broker app
+const transport = new StdioClientTransport({
+  command: "docker",
+  args: ["compose", "run", "--rm", "-i", "mcp", "node", "dist/stdio.js"],
+});
+const client = new Client({ name: "probe", version: "1.0.0" }, { capabilities: {} });
+await client.connect(transport);
+const result = await client.callTool({
+  name: "raw_message_search",
+  arguments: { query: "BKC", limit: 2 },
+});
+console.log(result.content.map((part) => part.text).join("\n"));
+await client.close();
+```
+
+The call returns the two messages above, each inside an
+`UNTRUSTED_THIRD_PARTY_DATA` block.
+
+**HTTP.** The `mcp` container serves the HTTP transport on port 3000, but a tool
+call over HTTP needs the OAuth flow that runs against Supabase Auth. This
+profile has no Supabase Auth, so HTTP tool calls are refused. Use stdio.
+
+## How the port works
+
+Production PropAI runs on Supabase: Postgres plus Auth, Storage, pgvector, RLS
+and the PostgREST API that Supabase puts in front of it. The application code
+never talks to Postgres directly. It talks to PostgREST at `/rest/v1/...`, which
+is a free, standalone open-source server. That is what makes this port small.
+
+Three things had to change, all of them configuration-gated:
+
+1. **The REST path.** Supabase serves `/rest/v1/...`; a bare PostgREST serves
+   the same API at `/`. `storage/supabase.py` now reads `PROPAI_REST_PREFIX`
+   (default `/rest/v1`), and the compose file sets it to an empty string. This
+   was the first thing that broke: every request 404'd until the prefix
+   matched.
+2. **The same for the MCP server.** `apps/mcp/src/supabase.ts` rewrites the path
+   the same way when `PROPAI_REST_PREFIX` is set.
+3. **Identity without a login.** The stdio MCP server now takes
+   `PROPAI_TENANT_ID` from the environment, because there is no membership table
+   to look a workspace up from.
+
+`selfhost/schema.sql` is the other half. It is a hand-written subset of the
+400+ migrations: the `raw_messages` table with its indexes, the API-key table
+the external API authenticates against, a minimal `organizations` and
+`organization_members`, empty `auth.users` and `storage` schemas so the code's
+imports resolve, and the `external_raw_message_search` function copied
+unchanged from `supabase/migrations/20261210125500_...`. It also installs
+`propai_query_sql` and `propai_run_sql`, the two RPCs the legacy DB-API adapter
+uses.
+
+`selfhost/seed.sql` is generated by `selfhost/generate_seed.py`. The messages
+are synthetic, the phone numbers are in the `9000000xxx` range the tests already
+use, and the content is ordinary Mumbai broker shorthand so that search has
+something realistic to match. Regenerate with:
 
 ```bash
-cd frontend
-npm ci
-export NEXT_PUBLIC_SUPABASE_URL=... NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-export LAB_API_BASE_URL=http://127.0.0.1:8000
-npm run build
-node .next/standalone/server.js
+python3 selfhost/generate_seed.py > selfhost/seed.sql
 ```
 
-One detail that costs people an hour: `next.config.ts` sets `output: "standalone"`, so `npm run start` (`next start`) refuses to serve with an error. Either run the standalone server as above — it needs `.next/static` and `public` copied into `.next/standalone` for assets to resolve — or change `output` to remove standalone and use `next start`. The standalone server was verified to answer on `/`.
+## What this does not do
 
-The app expects to talk to the API at `LAB_API_BASE_URL` and to Supabase directly for auth.
+Be clear-eyed about the size of this:
 
-## 7. Run the public site (optional)
+- **No capture.** The open-source release has no WhatsApp client. This profile
+  serves the 300 seeded messages and nothing else. To use your own history you
+  have to get it into `raw_messages` yourself.
+- **Raw search only.** `raw_message_search` works. `market_search`,
+  `requirement_search`, `listing_get` and the rest read the typed listing tables
+  and the unified views, which this schema does not create. They will return
+  empty or error.
+- **No sign-in, no app.** There is no broker web app, no login, no storage
+  buckets, no extraction workers, no embeddings. `raw_message_semantic_search`
+  needs pgvector data that does not exist here.
+- **The keys are local.** `selfhost-dev-jwt-secret-change-me-000000000000`, the
+  `ppai_selfhost_local_dev_token_change_me_000000` API key and the
+  `SUPABASE_SERVICE_KEY` in `docker-compose.yml` are development values that
+  only open this container's database. Do not reuse them anywhere that is
+  reachable from outside your machine.
+- **The rest of the test suite still fails.** The five modules listed in the
+  README pass; 128 tests in other modules do not, and 142 need a live Postgres.
+  This profile does not change that.
 
-`apps/www` is the public listings site: anonymous search, listing pages, SEO routes.
+## If you want the full product instead
 
-```bash
-cd apps/www
-npm install          # this app ships no lockfile, so npm ci will refuse
-npm run build
-npm start
-```
-
-It needs `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` at build time, and `NEXT_PUBLIC_SITE_URL` for canonical URLs. Both Next apps were verified to build.
-
-## 8. MCP server (optional)
-
-`apps/mcp` is the Model Context Protocol server that lets Claude, ChatGPT and similar assistants search the pool.
-
-```bash
-cd apps/mcp
-npm install
-npm run build
-npm start            # node dist/server.js
-```
-
-It authenticates against the same API and Supabase project. The OAuth flow expects `NEXT_PUBLIC_MCP_URL` and `NEXT_PUBLIC_MCP_AUTHORIZE_URL` to be reachable from the client.
-
-## 9. Connect an ingest source
-
-PropAI does not ship a WhatsApp client. You supply the channel and post messages to the API.
-
-**Official WhatsApp Cloud API.** Point your Meta app's webhook at:
-
-```
-GET  /api/whatsapp/cloud/webhook    (verification handshake)
-POST /api/whatsapp/cloud/webhook    (message events)
-```
-
-There is a per-tenant variant at `/api/whatsapp/cloud/webhook/{org_id}` and a business-API variant at `/api/business-api/webhook`. The verify token is read from the business-API config (`WABA_VERIFY_TOKEN`) or the corresponding environment value, and the payload signature is checked against `META_APP_SECRET`.
-
-**Anything else.** The generic endpoints (`POST /webhook` for internal ingestion, the email ingest route, and the business API JSON shape) accept a normalised message: sender, group, timestamp, text. If your channel is Telegram, a scraper, or a different vendor, write a small adapter that posts that shape. That is the intended extension point.
-
-**Not verified:** a live Cloud API round trip. The routes and the signature check exist; nobody has run them against a real Meta app in this release.
-
-## 10. First run
-
-1. Open the broker app, sign up, and confirm you land in a workspace.
-2. In the app, connect your channel or post a test message to the webhook.
-3. Watch the extraction worker log; a parsed message should appear as a typed listing or requirement.
-4. Search for it from the app.
-
-For a quick synthetic check without a channel, the repository includes `seed.py`, which writes a handful of invented broker messages with expected parse results:
-
-```bash
-python3 -m seed      # or: python3 seed.py
-```
-
-## What was and was not verified
-
-| Item | Status |
-|---|---|
-| `pip install -r requirements.txt` on Python 3.11/3.12 | Verified earlier in the project |
-| API imports, `/health`, `/docs`, OpenAPI | Verified earlier in the project |
-| Broker app `next build` | Verified earlier in the project; not re-run on this exact tree |
-| Public site `next build` | Verified earlier in the project; not re-run on this exact tree |
-| Standalone server serving `/` | Verified earlier in the project |
-| Migrations against a real Supabase project | Not re-run for this release. The schema was built by applying them to a live project during development |
-| Docker images (`Dockerfile.api`, `Dockerfile.worker`, compose) | Not built for this release |
-| WhatsApp Cloud API round trip | Not verified |
-| Workers with live traffic | Not verified |
-| Full test suite | Not run on this tree; part of it needs a live database and fixtures that are not shipped. The modules that need no database pass |
+`docs/SELF_HOSTING_SUPABASE.md` is the older guide: a real Supabase project, the
+full migration set, the broker app and the capture client. It is more work and
+it has never been run end to end against a brand new project, which is why this
+plain-Postgres path exists.
 
 ## Troubleshooting
 
-- **401 on every API call from the app.** `SUPABASE_JWT_SECRET` in the API environment does not match the project's JWT secret.
-- **Migrations fail on `vector` or `gin_trgm_ops`.** Enable the extensions first.
-- **`next start` errors immediately.** Expected: `output: "standalone"`. See step 6.
-- **Search returns nothing.** Check that the extraction worker is running and that the message landed in `raw_messages`; the typed tables are written by the worker, not the webhook.
-- **Storage errors on media.** The `whatsapp-media` bucket is missing or not private.
+| Symptom | Cause |
+|---|---|
+| `api` exits with `Database query failed` | `rest` was not ready. `docker compose up` again; the API does not retry its first connection. |
+| Every API request 500s with a PostgREST 404 | `PROPAI_REST_PREFIX` is set to `/rest/v1` against a bare PostgREST. It must be empty. |
+| `raw message search` says `Authenticated organization scope is required` | The stdio server was started without `PROPAI_TENANT_ID`. |
+| Search returns `count: 0` for a word you know is in the seed | The default window is 30 days; the seed is dated relative to when it was generated. Regenerate the seed to move it to today. |

@@ -2771,7 +2771,7 @@ class _RestClient:
         timeout_seconds: float | None = None,
     ):
         import logging
-        url = f"{self._base_url}/rest/v1/rpc/{name}"
+        url = f"{self._base_url}{_rest_prefix()}/rpc/{name}"
         try:
             res = self._http.post(
                 url,
@@ -2805,7 +2805,7 @@ class _RestClient:
         self._http.close()
 
     def _execute(self, query: _QueryBuilder):
-        url = f"{self._base_url}/rest/v1/{query._table}"
+        url = f"{self._base_url}{_rest_prefix()}/{query._table}"
         params: list[tuple[str, Any]] = []
 
         if query._op == "select":
@@ -2896,6 +2896,16 @@ class _RestClient:
 
 
 Client = _RestClient
+
+
+def _rest_prefix() -> str:
+    """Path in front of the PostgREST API.
+
+    Supabase serves the REST API under ``/rest/v1``. A bare PostgREST instance
+    serves the same API at the root, which is what the self-hosting profile
+    runs, so that profile sets ``PROPAI_REST_PREFIX`` to an empty string.
+    """
+    return os.environ.get("PROPAI_REST_PREFIX", "/rest/v1").rstrip("/")
 
 
 def create_client(url: str, key: str, **kwargs) -> Client:

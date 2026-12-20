@@ -25,6 +25,29 @@ function missingClient(name: string) {
   }) as ReturnType<typeof createClient>;
 }
 
+// Supabase serves the REST API under /rest/v1. A bare PostgREST instance
+// serves it at the root, which is what the self-hosting profile runs. When
+// PROPAI_REST_PREFIX is set (including to an empty string) rewrite the path so
+// the same client works against either.
+const REST_PREFIX = process.env.PROPAI_REST_PREFIX;
+
+function restFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (REST_PREFIX === undefined) {
+    return fetch(input as RequestInfo, init);
+  }
+  const original =
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : (input as Request).url;
+  const rewritten = original.replace(`${supabaseUrl}/rest/v1`, `${supabaseUrl}${REST_PREFIX}`);
+  if (typeof input === "string") {
+    return fetch(rewritten, init);
+  }
+  return fetch(new Request(rewritten, input as Request), init);
+}
+
 function buildClient(key: string, name: string) {
   if (!supabaseUrl || !key) {
     console.warn(`${name} is not configured. Set SUPABASE_URL and a Supabase API key.`);
@@ -39,6 +62,7 @@ function buildClient(key: string, name: string) {
     realtime: {
       transport: ws as any,
     } as any,
+    ...(REST_PREFIX === undefined ? {} : { global: { fetch: restFetch as any } }),
   });
 }
 

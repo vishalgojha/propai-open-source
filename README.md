@@ -42,7 +42,15 @@ your WhatsApp channel ──> API webhook ──> raw messages (Postgres)
 
 ## Run it
 
-The full path is in [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md). The short version:
+The fastest way to see it work, with no Supabase account and nothing to configure:
+
+```bash
+docker compose up
+```
+
+That brings up Postgres, PostgREST, the API and the MCP server, applies a small plain-Postgres schema and seeds 300 synthetic broker messages. Search then answers on `http://localhost:8000`. It is a read-only search profile, not the whole product; [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) says exactly what it does and does not include.
+
+The full product needs Supabase. That path is [`docs/SELF_HOSTING_SUPABASE.md`](docs/SELF_HOSTING_SUPABASE.md), and the short version is:
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -52,7 +60,7 @@ supabase link --project-ref <ref> && supabase db push
 uvicorn app:app --reload --port 8000
 ```
 
-The API is then at `http://127.0.0.1:8000` with `/health` and `/docs`. The broker app and the public site are separate Node builds; `docs/SELF_HOSTING.md` covers them, including the `output: "standalone"` detail that makes `next start` the wrong command here.
+The API is then at `http://127.0.0.1:8000` with `/health` and `/docs`. The broker app and the public site are separate Node builds; `docs/SELF_HOSTING_SUPABASE.md` covers them, including the `output: "standalone"` detail that makes `next start` the wrong command here.
 
 To deploy on a fresh server instead, see [`docs/DEPLOY_HETZNER.md`](docs/DEPLOY_HETZNER.md) — a Hetzner VM with systemd and Caddy. That guide has not been run end to end.
 

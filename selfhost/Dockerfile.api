@@ -1,0 +1,31 @@
+# Slim API image for the self-hosting profile.
+#
+# The production Dockerfile.api installs Chromium and the agent-browser CLI for
+# the broker-app scraping flows. None of that runs in this profile, so this
+# image installs only what the API needs to boot and serve search.
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+RUN pip install \
+    "fastapi" \
+    "uvicorn[standard]" \
+    "httpx" \
+    "pydantic" \
+    "pydantic-settings" \
+    "PyJWT" \
+    "cryptography" \
+    "python-multipart" \
+    "openai" \
+    "langgraph"
+
+COPY . .
+
+EXPOSE 8000
+
+CMD ["python3", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
