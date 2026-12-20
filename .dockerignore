@@ -4,6 +4,11 @@
 .codex
 .venv
 __pycache__
+# The test tree is not needed at runtime, and an image built from the build
+# context ships whatever is in it: a fixture with a real phone number in it
+# would land in a published layer. Keep it out of the context entirely.
+tests/
+.pytest_cache/
 *.pyc
 *.db
 *.db-shm

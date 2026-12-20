@@ -22,6 +22,17 @@ That said, a clear report or a small, tested patch is welcome.
   PostgREST container, the API and the MCP server. A change that needs a paid
   service or new infrastructure is a different project.
 
+## Two paths git will not add for you
+
+`.gitignore` excludes `.github/` and `scripts/`, so `git add -A` silently drops
+a workflow change and CI then runs the old one. Anything under `.github/` needs
+`git add -f .github/...` in the same commit. `scripts/` is operator tooling and
+is not part of this repository at all.
+
+`.dockerignore` excludes `tests/`, because an image is built from the build
+context and ships whatever is in it. Keep it that way: a fixture with a real
+phone number in it would end up in a published layer.
+
 ## The self-host stack
 
 `docker compose up -d --build` starts it. `selfhost/ci/ingest_then_search.py`
