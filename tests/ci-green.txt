@@ -10,3 +10,4 @@ tests/test_requirement_regressions.py
 tests/test_supabase_storage_regression.py
 tests/test_typed_extraction_pipeline.py
 tests/test_repo_data_hygiene.py
+tests/test_deterministic_splitters.py
