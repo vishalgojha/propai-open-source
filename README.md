@@ -55,6 +55,13 @@ docker compose up -d --build          # first build takes a few minutes
 curl -s http://localhost:8000/health  # {"status":"ok"}
 ```
 
+If you would rather pull than build, tagged releases publish both images:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+```
+
 The database starts empty, so two rows are yours to create: the WhatsApp
 connection the ingest route checks, and the market scope it uses to decide which
 localities the workspace covers. Use your own number and your own localities.

@@ -1,0 +1,20 @@
+# Run the published images instead of building them.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+#
+# `--no-build` is the part that matters: docker-compose.yml carries a `build:`
+# block for both services, so without it compose rebuilds from the checkout and
+# never touches what you pulled. Pin a version with PROPAI_IMAGE_TAG:
+#
+#   PROPAI_IMAGE_TAG=0.1.0 docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+#
+# The images are published by .github/workflows/images.yml on a version tag, to
+# ghcr.io/<owner>/<repo>/api and ghcr.io/<owner>/<repo>/mcp. Replace `vishalgojha`
+# below if you are running a fork's images.
+
+services:
+  api:
+    image: ghcr.io/vishalgojha/propai-open-source/api:${PROPAI_IMAGE_TAG:-latest}
+  mcp:
+    image: ghcr.io/vishalgojha/propai-open-source/mcp:${PROPAI_IMAGE_TAG:-latest}

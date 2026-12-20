@@ -48,6 +48,26 @@ Four containers start:
 Wait until `api` logs `Application startup complete`. The first `docker compose
 up` builds two images, so give it a few minutes.
 
+## Pull the images instead of building them
+
+Tagged releases publish both images to the GitHub Container Registry, built from
+the same Dockerfiles the compose file uses:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+```
+
+`--no-build` matters: `docker-compose.yml` carries a `build:` block for both
+services, and without it compose rebuilds from your checkout and ignores what
+you pulled. Pin a version with `PROPAI_IMAGE_TAG=0.1.0`, or leave it unset to
+take `latest`. The images are `ghcr.io/vishalgojha/propai-open-source/api` and
+`.../mcp`; a fork publishes under its own namespace and the override file says
+where to change that.
+
+Publishing runs on a version tag (`git tag v0.1.0 && git push origin v0.1.0`)
+or by hand from the Actions tab. Nothing publishes on an ordinary push to main.
+
 ## Check that it works
 
 The stack starts with an empty database. That is deliberate: this profile ships
