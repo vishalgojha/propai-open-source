@@ -1460,12 +1460,17 @@ def test_single_ai_item_is_persisted(monkeypatch):
         "bhk": 2,
         "price": {"amount": 12000000, "unit": "total", "period": "one_time", "raw_price_text": "1.2 Cr"},
         "locality": {"raw_mention": "Andheri West", "resolved_locality": "Andheri West", "confidence": "high"},
-        "building_name": "Lake View",
+        # The message says "Rajgriha CHS". A name the source never mentions
+        # ("Lake View") is dropped by the source-boundary gate, and rightly so:
+        # the printed slice at the gate is the whole message and does not
+        # contain it. This test is about a valid response not being dropped,
+        # so the name it asks for has to be one the source backs.
+        "building_name": "Rajgriha CHS",
         "extraction_confidence": "high",
     })
 
     assert len(storage.saved) == 1
-    assert storage.saved[0].building_name == "Lake View"
+    assert storage.saved[0].building_name == "Rajgriha CHS"
 
 
 def test_deal_tags_whitelist_drops_unknown(monkeypatch):
