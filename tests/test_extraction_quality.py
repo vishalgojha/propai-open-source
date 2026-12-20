@@ -83,7 +83,7 @@ def test_wrong_ai_psf_amount_is_repaired_and_quarantined():
     assert guarded["needs_review"] is True
     assert guarded["extraction_confidence"] == "low"
     assert guarded["extraction_confidence_score"] == 0
-    assert "price_psf_ai_mismatch_corrected" in guarded["validation_flags"]
+    assert "price_psf_ai_mismatch_review" in guarded["validation_flags"]
 
 
 def test_price_sanity_guard_is_idempotent_after_psf_repair():

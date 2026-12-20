@@ -95,10 +95,11 @@ def test_list_notes_clamps_limit(store):
     assert store.get_client_notes.call_args.kwargs["limit"] == 500
 
 
-def test_list_aliases_and_messages(store):
-    store.get_client_aliases.return_value = [{"id": 1, "alias": "Ravi"}]
+def test_list_messages(store):
+    # Aliases are write-only in this release: a client is created with one
+    # alias and there is no GET route that lists them, so the old
+    # ``list_client_aliases`` assertion is gone with the route.
     store.get_client_messages.return_value = {"messages": [], "total": 0}
-    assert _run(clients.list_client_aliases(client_id=4, user={"id": "u"}))[0]["alias"] == "Ravi"
     assert _run(clients.get_client_messages(client_id=4, limit=100, offset=0, user={"id": "u"}))["total"] == 0
 
 

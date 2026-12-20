@@ -167,6 +167,13 @@ def classify_group_share_topic(name: str | None):
     text = (name or "").strip()
     if not text:
         return "unclear", None
+    # An aggregator/channel header ("Sample Realty | Exclusive Deals &
+    # Requirements | Broadcast 1 | Test Broker") carries property words but is
+    # a feed name, not a group about a property. Promotion to property is what
+    # puts a group's messages in the shared pool, so a piped header stays
+    # unclear and needs the broker's explicit per-group selection.
+    if "|" in text:
+        return "unclear", None
     if REAL_ESTATE_GROUP_NAME_PATTERN.search(text):
         return "property", None
     for pattern, topic in NON_PROPERTY_GROUP_NAME_HINTS:

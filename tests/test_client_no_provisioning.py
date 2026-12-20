@@ -49,5 +49,16 @@ def test_client_lookup_failure_blocks_provisioning(monkeypatch):
 def test_non_client_still_provisions(monkeypatch):
     st = _Storage(client=False)
     monkeypatch.setattr(_common, "storage", st)
+    # A workspace is only created once Supabase confirms the login exists; that
+    # guard is what stops an unverified token from minting a workspace.
+    monkeypatch.setattr(_common, "_auth_user_exists", lambda _uid: True)
     _common._resolve_user_organization_id(USER)
     assert len(st.created) == 1
+
+
+def test_unconfirmed_login_never_provisions(monkeypatch):
+    st = _Storage(client=False)
+    monkeypatch.setattr(_common, "storage", st)
+    monkeypatch.setattr(_common, "_auth_user_exists", lambda _uid: False)
+    assert _common._resolve_user_organization_id(USER) is None
+    assert st.created == []

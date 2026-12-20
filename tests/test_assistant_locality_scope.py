@@ -169,8 +169,15 @@ def test_reference_failure_returns_unavailable_not_zero(monkeypatch):
 def test_product_knowledge_reuses_glossary_without_workspace_data():
     from domain_glossary import build_ai_domain_context
     response = asyncio.run(external_agent.external_agent_knowledge())
-    assert response.body.decode() == build_ai_domain_context()
-    assert "crore" in response.body.decode()
+    body = response.body.decode()
+    glossary = build_ai_domain_context()
+    # One glossary, built from the same source on every request, followed by the
+    # broker background notes. The endpoint used to be asserted as the glossary
+    # alone, which stopped being true when the background notes were added.
+    assert body.startswith(glossary)
+    assert body.count(glossary) == 1
+    assert external_agent.BROKER_AGENT_KNOWLEDGE.read_text(encoding="utf-8") in body
+    assert "crore" in body
 
 
 def test_real_rest_client_serializes_scope_and_tenant_before_limit():
