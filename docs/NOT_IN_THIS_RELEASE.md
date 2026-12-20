@@ -1,0 +1,37 @@
+# Not in this release
+
+This is the difference between "not finished" and "deliberately not here". One
+line per thing, so a reader does not have to guess which they are looking at.
+
+## Removed before publication
+
+- **Sample data.** No messages, no chat exports, no phone numbers, no broker or
+  building posts. `selfhost/seed.sql` and `selfhost/examples/` were deleted; the
+  database starts empty and you ingest your own export.
+- **The seeded WhatsApp connection row.** The phone number is yours, not this
+  repository's. The guide gives the two inserts a self-hoster needs.
+- **The private schema dump fixture** (`tests/fixtures/live_schema_meta_20261130.txt`).
+  The two account-deletion modules that read it skip with that reason.
+- **The seeded production dataset.** `tests/test_audit_endpoints.py` asserts over
+  named buildings and their occurrence counts; this release ships no data, so the
+  module skips with that reason.
+
+## Product surfaces that are not here
+
+- **The hosted multi-tenant app.** No sign-in, no Supabase Auth, no broker web
+  app in the self-host profile, no admin screens over usage, no billing.
+- **The retired agent surfaces.** `routers.social_flow._openclaw_agent_config` is
+  gone with them; `tests/test_social_flow_openclaw.py` skips with that reason.
+- **Parts of the Go ingest client.** `services/whatsmeow-ingestor/dm_capture.go`
+  is not in the tree, so the three tests that read it skip with that reason.
+- **Background workers and embeddings.** No extraction workers, no pgvector data,
+  so `raw_message_semantic_search` has nothing to search.
+
+## Deliberately not attempted
+
+- **A model key.** The self-host profile runs with `EXTRACTION_AI_ENABLED=false`.
+  Extraction is the deterministic parser; a message it cannot read stays stored
+  and produces no card rather than a guessed one.
+- **ChatGPT.** It needs a public HTTPS MCP endpoint with authentication; this
+  profile has no sign-in, so its HTTP transport refuses tool calls. The README
+  says so where it matters.
