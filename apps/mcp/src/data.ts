@@ -863,6 +863,29 @@ export async function requirementRawMessageIds(tenantId: string): Promise<Set<nu
   );
 }
 
+// A card the typed tables never stored is parsed from its raw message, and the
+// id market_search handed out has to resolve back to that same slice. Without
+// this, listing_get answers "not found" for an id market_search just returned.
+export function sliceFromRawMessage(input: {
+  rawId: number;
+  index: number;
+  text: string;
+  group?: string | null;
+  sender?: string | null;
+  timestamp?: string | null;
+}): PublicListing | null {
+  const slices = parseRawMessageListing({
+    rawId: input.rawId,
+    group: input.group || null,
+    timestamp: input.timestamp || null,
+    sender: input.sender || null,
+    phone: null,
+    text: String(input.text || ""),
+  });
+  const slice = slices.find((item) => item.listing_id === `${input.rawId}:${input.index}`);
+  return slice ? normalizedToPublicListing(slice) : null;
+}
+
 export async function searchSourceBackedListings(input: {
   tenantId: string;
   query?: string;
@@ -3365,14 +3388,44 @@ export async function fetchListingById(listingId: string, tenantId?: string) {
 
   const { data, error } = await query.limit(1).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!data) return null;
   // parsed_output_unified also carries requirement rows. Demand is not a
   // listing, so a requirement id answers "not found" here rather than as
   // inventory with a budget ceiling in the price column.
-  if (String((data as Record<string, unknown>).message_type || "").toLowerCase() === "requirement") return null;
+  if (data && String((data as Record<string, unknown>).message_type || "").toLowerCase() === "requirement") return null;
+  if (data) {
+    const normalized = normalizePublicListings([mapParsedRowToPublicListing(data as Record<string, unknown>)]);
+    if (normalized.length) return normalized[0];
+  }
 
-  const normalized = normalizePublicListings([mapParsedRowToPublicListing(data as Record<string, unknown>)]);
-  return normalized.length ? normalized[0] : null;
+  // No typed card for this id: it came from the source-backed path, which
+  // parses raw messages the typed tables never read. Resolve it the same way,
+  // so every id market_search returns names the card it was shown.
+  if (parts.rawId == null) return null;
+  const demand = await supabase
+    .from("requirements_unified")
+    .select("raw_message_id")
+    .eq("tenant_id", tenantId)
+    .eq("raw_message_id", parts.rawId)
+    .limit(1);
+  if (demand.error) throw new Error(demand.error.message);
+  if ((demand.data || []).length) return null;
+  const raw = await supabase
+    .from("raw_messages")
+    .select("id, group_name, sender, timestamp, message")
+    .eq("id", parts.rawId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+  if (raw.error) throw new Error(raw.error.message);
+  if (!raw.data) return null;
+  const row = raw.data as Record<string, unknown>;
+  return sliceFromRawMessage({
+    rawId: parts.rawId,
+    index: parts.index ?? 0,
+    text: String(row.message || ""),
+    group: (row.group_name as string | null) ?? null,
+    sender: (row.sender as string | null) ?? null,
+    timestamp: (row.timestamp as string | null) ?? null,
+  });
 }
 
 export async function findBrokers(input: {
