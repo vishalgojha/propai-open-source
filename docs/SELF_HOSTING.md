@@ -7,9 +7,9 @@ messages, served by the same API and MCP code the product runs.
 It is not the whole product. Read [What this does not do](#what-this-does-not-do)
 before you plan anything on top of it.
 
-Everything below was run on a stock Linux machine against Postgres 16 and
-PostgREST 12.2.3. Where something did not work the first time, the guide says
-what broke and what fixed it.
+Every step below was walked by hand on a stock Linux machine against Postgres
+16 and PostgREST 12.2.3. Where something did not work the first time, the guide
+says what broke and what fixed it.
 
 ## What you need
 
@@ -182,11 +182,14 @@ Be clear-eyed about the size of this:
 - **No sign-in, no app.** There is no broker web app, no login, no storage
   buckets, no extraction workers, no embeddings. `raw_message_semantic_search`
   needs pgvector data that does not exist here.
-- **The keys are local.** `selfhost-dev-jwt-secret-change-me-000000000000`, the
-  `ppai_selfhost_local_dev_token_change_me_000000` API key and the
+- **The keys are local, and the ports are too.** `selfhost-dev-jwt-secret-change-me-000000000000`,
+  the `ppai_selfhost_local_dev_token_change_me_000000` API key and the
   `SUPABASE_SERVICE_KEY` in `docker-compose.yml` are development values that
-  only open this container's database. Do not reuse them anywhere that is
-  reachable from outside your machine.
+  only open this container's database, and they sit in a file that is public.
+  Both published ports are bound to `127.0.0.1`, so nothing is reachable from
+  outside the machine. These keys are for local use only: change them before
+  you expose this to a network, and put your own reverse proxy and
+  authentication in front of it rather than publishing port 8000.
 - **The rest of the test suite still fails.** The five modules listed in the
   README pass; 128 tests in other modules do not, and 142 need a live Postgres.
   This profile does not change that.
