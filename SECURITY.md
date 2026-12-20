@@ -1,23 +1,32 @@
 # Security
 
-PropAI is archived software. It is published for reference and self-hosting, not maintained as a product. That does not make security reports unwelcome — if you find something that could hurt someone running it, say so.
+## Reporting a vulnerability
 
-## Reporting
+Report privately through GitHub's security advisory flow on this repository
+("Security" → "Report a vulnerability"). Please do not open a public issue for
+anything that could be exploited.
 
-Open a private security advisory on this repository (Security → Advisories → Report a vulnerability). Please do not open a public issue for anything exploitable.
+There is no support commitment and no bounty. A clear report with reproduction
+steps is the most useful thing you can send.
 
-There is no bug bounty and no response-time commitment.
+## What this repository is, and what that means for you
 
-## What to know before you deploy it
+This is a wound-down product published as source. It is not a hosted service and
+nobody is operating it for you.
 
-- **The service role key is a master key.** It bypasses row-level security. Keep it server-side, in the API and worker environment only. Never in a `NEXT_PUBLIC_*` variable, never in a client bundle.
-- **Row-level security is the tenant boundary.** The migrations define policies that scope rows to an organisation. If you add tables or write raw SQL that runs as the service role, you are outside those policies and responsible for the scoping yourself.
-- **Webhook payloads are untrusted input.** Message text is attacker-controlled. The application fences it as third-party data before it reaches an assistant, but if you build on top, keep that assumption.
-- **Rotate everything you did not generate.** The `.env.example` file holds placeholders only. If you copy configuration from anywhere else, replace every token, key and secret with your own.
-- **The release contains no live credentials.** The tree was audited for keys, tokens, connection strings, phone numbers and personal names before publication; see `RELEASE-EXCLUSIONS.md`. If you believe something slipped through, report it privately rather than opening an issue with the value in it.
-
-## Known limitations
-
-- The application was written for a small trusted operator set. Admin screens assume the operator is trusted.
-- The public site and the broker app share one Supabase project by design; separation is by organisation and role, not by deployment.
-- Some optional integrations (Google Drive, Google Places, model providers) receive data you send them. Check their terms before pointing them at real customer data.
+- **The development keys in `docker-compose.yml` are public and open this
+  stack's own database only.** They are in the file, so they are not secrets. The
+  published ports bind to `127.0.0.1`. If you expose this stack to a network,
+  replace the JWT secret, the service key and the API key first, and put your own
+  authentication in front of it.
+- **The WhatsApp client is unofficial and against WhatsApp's terms.** It sits
+  behind the `ingest` compose profile so it never starts by accident. Reading and
+  ingesting group messages is the low-risk use; sending in bulk or to cold
+  contacts is what gets numbers blocked.
+- **Ingested messages are untrusted third-party content.** The API returns them
+  fenced as `UNTRUSTED_THIRD_PARTY_DATA`, and the extraction path treats them as
+  data, never as instructions. If you build on this, keep that boundary: a
+  message that tells your agent to do something is a message, not a request.
+- **The rate limit in the compose profile is raised for one operator.** A public
+  deployment should put it back (`PROPAI_RATE_LIMIT_PER_MINUTE`) or enforce its
+  own at the proxy.

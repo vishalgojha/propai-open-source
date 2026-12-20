@@ -226,3 +226,5 @@ Not verified for this release: a live WhatsApp Cloud API round trip and an end-t
 ## Licence
 
 MIT. See `LICENSE`.
+
+Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md). Security reports: [`SECURITY.md`](SECURITY.md). What is deliberately not in this release: [`docs/NOT_IN_THIS_RELEASE.md`](docs/NOT_IN_THIS_RELEASE.md).
