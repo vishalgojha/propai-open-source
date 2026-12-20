@@ -12,7 +12,7 @@ Every step below was walked by hand on a stock Linux machine against Postgres
 16 and PostgREST 12.2.3, and the whole stack is now run by CI on every push to
 `main` and on every pull request: it boots the compose file, waits for
 `/health`, runs the search below, posts the bundled client's payload to the
- ingest route, requires three cards back from it, searches those cards, requires
+ingest route, requires three cards back from it, searches those cards, requires
 a second workspace to see none of them, and makes a real MCP tool call. If any
 of that breaks, that job goes red. Where something did not work the first time,
 the guide says what broke and what fixed it.
