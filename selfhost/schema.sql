@@ -59,8 +59,28 @@ create table if not exists public.organizations (
     id uuid primary key default gen_random_uuid(),
     name text not null default '',
     external_agent_dms_enabled boolean not null default false,
+    -- Assistant trial clock and referral bonus days. The MCP server reads and
+    -- writes these on the first successful assistant search. Production adds
+    -- them in 20261106180000_plan_entitlements.sql,
+    -- 20261117160000_mcp_trial_started_via.sql and 20261202100000_referrals.sql.
+    mcp_trial_started_at timestamptz,
+    mcp_trial_ends_at timestamptz,
+    mcp_trial_started_via text,
+    trial_bonus_days integer not null default 0,
     created_at timestamptz not null default now()
 );
+
+-- Keep this file re-runnable against a volume created before those columns
+-- existed.
+alter table public.organizations
+    add column if not exists mcp_trial_started_at timestamptz,
+    add column if not exists mcp_trial_ends_at timestamptz,
+    add column if not exists mcp_trial_started_via text,
+    add column if not exists trial_bonus_days integer not null default 0;
+
+create index if not exists idx_organizations_mcp_trial_ends
+    on public.organizations(mcp_trial_ends_at)
+    where mcp_trial_ends_at is not null;
 
 -- The MCP server resolves the caller's workspace from this table.
 create table if not exists public.organization_members (
@@ -262,3 +282,25 @@ end $$;
 grant execute on function public.external_raw_message_search(uuid, text, timestamptz, timestamptz, integer, integer, timestamptz, bigint, text[]) to service_role;
 grant execute on function public.propai_query_sql(text, jsonb) to service_role;
 grant execute on function public.propai_run_sql(text, jsonb) to service_role;
+
+-- ── Usage events ──────────────────────────────────────────────────────────
+-- The MCP server records one row per successful assistant search, so assistant
+-- usage can be counted apart from app usage. Same shape as
+-- supabase/migrations/20261122130000_broker_usage_events.sql; this profile has
+-- no dashboard over it, the point is that the write lands instead of failing
+-- against a table that does not exist.
+create table if not exists public.broker_usage_events (
+  id bigserial primary key,
+  tenant_id uuid not null,
+  surface text not null check (surface in ('app', 'assistant')),
+  action text not null check (action in ('search')),
+  origin text not null check (origin in ('app', 'automation', 'assistant_unlabeled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists broker_usage_events_tenant_created_idx
+  on public.broker_usage_events (tenant_id, created_at desc);
+-- Production keeps this table away from client roles; the blanket grant above
+-- would otherwise hand anon a read.
+revoke all on table public.broker_usage_events from anon, authenticated;
+grant select, insert on public.broker_usage_events to service_role;
+grant usage, select on sequence public.broker_usage_events_id_seq to service_role;

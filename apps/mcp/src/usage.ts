@@ -25,7 +25,10 @@ export function recordSearchUsage(tenantId: string | undefined) {
     ).then(
       (res: { error?: { message?: string } | null }) => {
         if (res.error) {
-          console.warn("Usage event insert failed:", res.error.message);
+          console.warn(
+            "Usage event insert failed:",
+            res.error.message ?? JSON.stringify(res.error),
+          );
         }
       },
       (error: unknown) => {
