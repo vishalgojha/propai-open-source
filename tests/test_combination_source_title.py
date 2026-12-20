@@ -22,8 +22,10 @@ def test_explicit_jodi_source_survives_typed_title_generation():
 
     assert parsed["is_combination_unit"] is True
     assert parsed["configuration_details"] == "3 BHK + 3 BHK (JODI)"
+    # One composer for the place phrase, shared with the router-side builder:
+    # "in <building>, <locality>", never "at <locality>" with no building.
     assert generate_summary_title(parsed, source) == (
-        "3 BHK + 3 BHK (JODI) for sale at Anand 268 in Khar West"
+        "3 BHK + 3 BHK (JODI) for sale in Anand 268, Khar West"
     )
 
 

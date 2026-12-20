@@ -351,6 +351,7 @@ from lab.events import get_bus
 from agents.building_alias_engine import fuzzy_score, normalize_building_name
 from price_normalization import canonical_commercial_rental_price_rupees, canonical_price_rupees, canonical_rental_price_rupees, parse_explicit_price, price_to_rupees, rent_price_needs_review, source_attached_price
 from source_boundary import apply_source_boundary, enforce_source_boundary, classify_source_boundary
+from title_composer import listing_title
 from extraction_quality import (
     apply_price_sanity_guard,
     apply_broker_field_grounding,
@@ -1006,7 +1007,9 @@ def _expand_source_explicit_variants(parsed_listings, ai_items, slice_texts):
             unit_bhk = unit_match.group(1) if unit_match else str(parsed.get("bhk") or "")
             combined = deepcopy(parsed)
             combined["can_sell_separately"] = True
-            combined["summary_title"] = f"{details} for sale at {parsed.get('building_name') or parsed.get('micro_market') or 'property'}"
+            combined["summary_title"] = listing_title(
+                details, "sale", parsed.get("building_name"), parsed.get("micro_market")
+            ) or f"{details} for sale"
             variants = [(combined, deepcopy(ai))]
             for unit_number in (1, 2):
                 individual = deepcopy(parsed)
@@ -1066,8 +1069,13 @@ def _expand_source_explicit_variants(parsed_listings, ai_items, slice_texts):
                 variant["validation_flags"] = list(dict.fromkeys(
                     list(variant.get("validation_flags") or []) + ["dual_transaction_expanded"]
                 ))
-            sale["summary_title"] = f"{parsed.get('bhk') or 'Property'} BHK for sale at {parsed.get('building_name') or parsed.get('micro_market') or 'property'}"
-            rent["summary_title"] = f"{parsed.get('bhk') or 'Property'} BHK for rent at {parsed.get('building_name') or parsed.get('micro_market') or 'property'}"
+            sale_subject = f"{parsed.get('bhk') or 'Property'} BHK"
+            sale["summary_title"] = listing_title(
+                sale_subject, "sale", parsed.get("building_name"), parsed.get("micro_market")
+            ) or f"{sale_subject} for sale"
+            rent["summary_title"] = listing_title(
+                sale_subject, "rent", parsed.get("building_name"), parsed.get("micro_market")
+            ) or f"{sale_subject} for rent"
             sale_ai = deepcopy(ai)
             rent_ai = deepcopy(ai)
             sale_ai["listing_type"] = "sale"
@@ -2489,6 +2497,12 @@ def _parse_raw_price_native(raw_price_text: str) -> tuple[float, str] | None:
     return amount, "K"
 
 
+_MONEY_QUOTE_RE = re.compile(
+    r"(?:₹|rs\.?|inr)?\s*\d[\d,.]*\s*(?:cr|crores?|lac|lacs|lakh|lakhs|l|k|thousand)\b",
+    re.IGNORECASE,
+)
+
+
 def _price_from_ai_and_raw(
     price_info: dict,
     source_text: str | None = None,
@@ -2526,6 +2540,15 @@ def _price_from_ai_and_raw(
             return canonical_price_rupees(explicit_amount, explicit_unit), "abs"
         return amount, "per_sqft"
     explicit = parse_explicit_price(raw_text)
+    if not explicit and source_text:
+        # The model carried no quote of its own. The source slice is the broker's
+        # own price text, but only an unambiguous one may stand in for it: a
+        # broadcast with several money quotes must not lend its first price to
+        # this card. Without this fallback a shifted model amount survived -
+        # "₹1.85 Cr" in the source became ₹18.5 Lakh on the card.
+        quotes = _MONEY_QUOTE_RE.findall(str(source_text))
+        if len(set(quotes)) == 1:
+            explicit = parse_explicit_price(source_text)
     if explicit:
         explicit_amount, explicit_unit = explicit
         return canonical_price_rupees(explicit_amount, explicit_unit), "abs"

@@ -4,6 +4,7 @@ Imports from routers.common for storage, require_user, _resolve_active_organizat
 """
 import asyncio
 from extraction_controls import extraction_allowed
+from title_composer import listing_place
 import hmac
 import json
 import logging
@@ -1206,10 +1207,9 @@ def generate_summary_title(parsed: dict, raw_text: str = "") -> str | None:
     # comma between building and locality, no dash separators. Requirements
     # retain the compact place list below.
     listing_place_text = ""
-    if bldg and loc and bldg.casefold() != loc.casefold():
-        listing_place_text = f"in {bldg}, {loc}"
-    elif bldg or loc:
-        listing_place_text = f"in {bldg or loc}"
+    # One composer for the place phrase: the extraction side builds the same
+    # card's title and must not phrase it differently.
+    listing_place_text = listing_place(bldg, loc)
     is_requirement = message_type == "REQUIREMENT" or intent in {"BUY","BUYER","REQUIREMENT","RENTAL_SEEKER","WANTED"}
     is_rent = trans_type in {"RENT","LEASE","RENTAL"}
     if is_requirement:
