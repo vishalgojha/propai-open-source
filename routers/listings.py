@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, Response
 from urllib.parse import quote
 
 from routers.common import storage, require_user, get_tenant_context, get_current_team_member
+from routers.param_defaults import resolve_param_defaults
 
 router = APIRouter(tags=["listings"])
 
@@ -348,6 +349,7 @@ async def upload_listing_photo(listing_id: int, request: Request, user: dict = D
 
 
 @router.get("/api/parsed")
+@resolve_param_defaults
 async def get_parsed(
     limit: int = 50,
     offset: int = 0,

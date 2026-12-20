@@ -73,6 +73,10 @@ async def test_waba_webhook_stores_inbound_message_once(monkeypatch):
             return SimpleNamespace(rowcount=1)
 
     class Request:
+        async def body(self):
+            import json as _json
+            return _json.dumps(await self.json()).encode("utf-8")
+
         async def json(self):
             return {
                 "object": "whatsapp_business_account",
@@ -112,6 +116,9 @@ async def test_waba_webhook_stores_inbound_message_once(monkeypatch):
         get_org_waba_connection_by_phone_number_id=lambda _phone_id: workspace,
     ))
     monkeypatch.setattr(ws_mod, "_waba_session_update", lambda *_args, **_kwargs: None)
+    # The route verifies the webhook signature over the raw body; this test is
+    # about storing the message, not about the signature.
+    monkeypatch.setattr(ws_mod, "_waba_signature_valid", lambda _body, _sig: True)
 
     result = await ws_mod.business_api_webhook_receive(Request())
 

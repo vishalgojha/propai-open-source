@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from routers.common import storage, require_user, get_tenant_context, require_tenant, _resolve_active_organization_id, _group_jid_to_name
 from location import canonical_micro_market_slug
 from storage.supabase import _clean_market_building_name
+from routers.param_defaults import resolve_param_defaults
 
 router = APIRouter(tags=["brokers"])
 logger = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ def _broker_feed_directory(storage, feed: list[dict], blocked_keys: set[str]) ->
 
 
 @router.get("/api/brokers")
+@resolve_param_defaults
 async def list_brokers(
     user: dict = Depends(require_user),
     tenant_id: str = Depends(require_tenant),

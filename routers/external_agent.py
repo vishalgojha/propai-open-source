@@ -27,6 +27,7 @@ from routers.common import _require_org_permission, require_tenant, require_user
 from services.api_errors import ERROR_CATALOGUE, ApiError
 from storage import set_tenant_id
 from untrusted_text import fence_message_row, sanitize_untrusted_text
+from routers.param_defaults import resolve_param_defaults
 
 router = APIRouter(prefix="/api/external/v1", tags=["external_agent"])
 KEY_PREFIX = "ppai_"
@@ -1152,6 +1153,7 @@ def _capture_status_field(tenant_id: str) -> dict | None:
 
 
 @router.get("/messages/search")
+@resolve_param_defaults
 @tracked_search("assistant")
 async def external_raw_message_search(
     q: str = "",
@@ -1583,6 +1585,7 @@ async def external_share_submitted_post(post_id: int, body: SubmittedPostShare, 
 
 
 @router.get("/posts")
+@resolve_param_defaults
 async def external_list_submitted_posts(
     limit: int = Query(20, ge=1, le=50), q: str = Query("", max_length=100), key: dict = Depends(external_auth),
 ):
@@ -1636,6 +1639,7 @@ async def external_raw_message_extract(raw_message_id: int, key: dict = Depends(
 
 
 @router.get("/messages/{raw_message_id}/conversation")
+@resolve_param_defaults
 async def external_raw_message_conversation(
     raw_message_id: int,
     limit: int = Query(40, ge=1, le=100),
@@ -1693,6 +1697,7 @@ def _typed_filter(
 
 
 @router.get("/listings/search")
+@resolve_param_defaults
 @tracked_search("assistant")
 async def external_listing_search(
     q: str = "",
@@ -1811,6 +1816,7 @@ async def external_listing_search(
 
 
 @router.get("/requirements")
+@resolve_param_defaults
 @tracked_search("assistant")
 async def external_requirements(limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0), key: dict = Depends(external_auth), x_propai_initiator: str | None = Header(default=None, alias="X-PropAI-Initiator")):
     if "requirements:read" not in (key.get("scopes") or []):
@@ -1829,6 +1835,7 @@ async def external_requirements(limit: int = Query(20, ge=1, le=50), offset: int
 
 
 @router.get("/requirements/saved")
+@resolve_param_defaults
 async def external_saved_requirements(
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
@@ -1955,6 +1962,7 @@ async def create_external_key(body: ApiKeyCreate, user: dict = Depends(require_u
 
 
 @router.get("/inventory")
+@resolve_param_defaults
 async def external_inventory_search(q: str = "", limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), key: dict = Depends(external_auth)):
     _require_scope(key, "inventory:read")
     query = storage.client.table("crm_inventory").select("*").eq("tenant_id", str(key["tenant_id"]))
@@ -2020,6 +2028,7 @@ async def update_external_photo_access(key_id: str, body: ApiKeyWriteAccessUpdat
 
 
 @router.post("/inventory")
+@resolve_param_defaults
 async def external_create_inventory(
     body: dict,
     key: dict = Depends(external_auth),
@@ -2231,6 +2240,7 @@ async def external_create_standing_search(
 
 
 @router.get("/standing-searches/{search_id}/run")
+@resolve_param_defaults
 @tracked_search("assistant", fixed_automation=True)
 async def external_run_standing_search(
     search_id: int, limit: int = Query(20, ge=1, le=100), key: dict = Depends(external_auth),

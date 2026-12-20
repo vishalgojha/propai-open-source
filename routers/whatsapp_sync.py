@@ -20,6 +20,7 @@ from routers.common import (
     storage, require_user, get_tenant_context, _resolve_active_organization_id_async,
     _scoped_phone, _require_org_permission,
 )
+from routers.param_defaults import resolve_param_defaults
 
 router = APIRouter(tags=["whatsapp_sync"])
 
@@ -375,6 +376,7 @@ def _waba_signature_valid(body: bytes, signature: str | None) -> bool:
 
 
 @router.post("/api/business-api/webhook")
+@resolve_param_defaults
 async def business_api_webhook_receive(request: Request, x_hub_signature_256: str | None = Header(default=None)):
     body = await request.body()
     if not _waba_signature_valid(body, x_hub_signature_256):
