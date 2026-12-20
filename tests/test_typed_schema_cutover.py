@@ -21,6 +21,10 @@ class _Query:
 
     def select(self, *args, **kwargs): return self
     def eq(self, *args, **kwargs): return self
+    def neq(self, *args, **kwargs): return self
+    def is_(self, *args, **kwargs): return self
+    def order(self, *args, **kwargs): return self
+    def offset(self, *args, **kwargs): return self
     def limit(self, *args, **kwargs): return self
     def upsert(self, payload, **kwargs):
         self.client.writes.append((self.table, payload, kwargs))

@@ -689,9 +689,31 @@ def _guard_assistant_write(**kwargs) -> None:
         ) from exc
 
 
+def _resolved_int(value, default: int | None = None) -> int | None:
+    """Read an int that may still be a FastAPI Query default.
+
+    The endpoint functions in this module are also called directly, by tests and
+    by other routes, where FastAPI never resolves the parameter defaults and the
+    value arrives as the Query object itself. Comparing that to an int raised
+    TypeError, so unwrap it here rather than in thirty call sites.
+    """
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    inner = getattr(value, "default", None)
+    if isinstance(inner, int) and not isinstance(inner, bool):
+        return inner
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _raw_message_window(since: str, until: str, window_days: int | None = None) -> tuple[str, str]:
     """Return one bounded, timezone-aware window for raw evidence reads."""
     now = datetime.now(timezone.utc)
+    window_days = _resolved_int(window_days)
 
     if window_days is not None:
         if window_days < 1 or window_days > RAW_MESSAGE_MAX_WINDOW_DAYS:

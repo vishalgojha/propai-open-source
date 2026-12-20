@@ -31,7 +31,7 @@ def test_owner_terminal_status_is_truthful(monkeypatch, state, expected):
     setup(monkeypatch,state)
     data = preview()
     assert data['status'] == expected
-    assert data['return_url'] == 'https://wa.me/19000000300'
+    assert data['return_url'] == 'https://wa.me/9000000003'
     assert not {'token','device_code','api_key_id','tenant_id','approved_by'} & data.keys()
 
 

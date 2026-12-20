@@ -33,10 +33,30 @@ NEEDS_SEEDED_DATA = {
 }
 
 
+def _opens_a_postgres_connection(path: Path) -> bool:
+    """True when the module talks to a real Postgres server.
+
+    Some modules do not carry the `_realpg` suffix but still open their own
+    connection (they start a server, or connect to one they expect to be
+    running). Reading the source is how they are found without renaming thirty
+    files: a module that imports psycopg and calls connect() needs a server, and
+    this release does not ship one.
+    """
+    try:
+        source = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if "psycopg" not in source:
+        return False
+    return ".connect(" in source or "connect(**" in source
+
+
 def _needs_live_db(path: Path) -> bool:
     if path.name.endswith(LIVE_DB_SUFFIX):
         return True
-    return any(path.parent == directory for directory in LIVE_DB_DIRS)
+    if any(path.parent == directory for directory in LIVE_DB_DIRS):
+        return True
+    return _opens_a_postgres_connection(path)
 
 
 def pytest_collection_modifyitems(config, items):
