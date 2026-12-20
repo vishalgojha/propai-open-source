@@ -47,6 +47,10 @@ jobs:
       - name: MCP raw_message_search over stdio
         run: docker compose run --rm -T mcp node scripts/selfhost-smoke.mjs
 
+      - name: Live-storage tests against the compose Postgres
+        run: |
+          docker compose run --rm -T api sh -lc "python -m pip install --quiet pytest && python -m pytest tests/test_broker_dm_capture.py -q"
+
       - name: Container logs
         if: failure()
         run: docker compose logs --no-color --timestamps --tail=300

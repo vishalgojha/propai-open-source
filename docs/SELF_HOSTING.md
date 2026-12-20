@@ -374,9 +374,22 @@ Be clear-eyed about the size of this:
   outside the machine. These keys are for local use only: change them before
   you expose this to a network, and put your own reverse proxy and
   authentication in front of it rather than publishing port 8000.
-- **The rest of the test suite still fails.** The modules listed in the README
-  pass; 106 tests in other modules do not, and 145 need a live Postgres. This
-  profile does not change that.
+- **The rest of the test suite is not green, and the skips say why.** The
+  modules on `tests/ci-green.txt` pass on the runner. Modules that pin a live
+  Postgres with the production migrations (`*_realpg.py`, `tests/sql/`) are
+  skipped unless `PROPAI_REALPG_URL` points at a database you migrated
+  yourself, and `tests/test_audit_endpoints.py` is skipped because it asserts
+  over a seeded dataset this release does not ship. `tests/conftest.py` carries
+  both rules with their reasons, so `pytest -q` prints the skip count rather
+  than a wall of red. The modules that still fail are listed in the README and
+  are the next piece of work, not a claim that they pass.
+
+- **This profile assumes one operator.** `docker-compose.yml` raises the API's
+  request limit to 6000 a minute so the export importer can post a few thousand
+  messages. That is safe for a stack only you can reach on loopback; if you
+  expose this to a network, put the limit back
+  (`PROPAI_RATE_LIMIT_PER_MINUTE=240`) or enforce your own at the proxy, or one
+  client can drive the whole process.
 
 ## If you want the full product instead
 

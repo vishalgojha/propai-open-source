@@ -1,3 +1,14 @@
+import pytest as _pytest_guard
+
+_FIXTURE = __import__("pathlib").Path(__file__).resolve().parent / "fixtures" / "live_schema_meta_20261130.txt"
+if not _FIXTURE.exists():
+    _pytest_guard.skip(
+        "tests/fixtures/live_schema_meta_20261130.txt is not part of this release; "
+        "these tests pin the live schema dump and are kept for the private tree",
+        allow_module_level=True,
+    )
+
+
 import json, pathlib, re, glob
 import pytest
 from account_deletion import Deps, DeletionError, run_account_deletion, check_fresh_auth, TABLES, EXCLUDED

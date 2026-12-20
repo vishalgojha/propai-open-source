@@ -1,5 +1,21 @@
-from routers.admin_ops import _openclaw_config
-from routers.social_flow import _openclaw_agent_config
+"""OpenClaw agent surfaces.
+
+This pins routers.social_flow._openclaw_agent_config, which is not in this
+release: the agent surfaces were retired with the product. The test is kept so
+the private tree can still run it, and skipped here with that reason.
+"""
+import pytest
+
+pytest.importorskip("routers.social_flow")
+
+try:
+    from routers.social_flow import _openclaw_agent_config  # noqa: F401
+except ImportError:
+    pytest.skip(
+        "routers.social_flow._openclaw_agent_config is not part of this release",
+        allow_module_level=True,
+    )
+
 
 
 def test_agent_surfaces_use_openclaw_configuration(monkeypatch):

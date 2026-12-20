@@ -1,5 +1,16 @@
 """delete_workspace_atomic on a LOCAL scratch Postgres built from production schema metadata. Never touches production.
 Run: /tmp/pgv/bin/python -m pytest tests/sql/test_account_deletion_atomic_sql.py -q"""
+import pytest as _pytest_guard
+
+_FIXTURE = __import__("pathlib").Path(__file__).resolve().parents[1] / "fixtures" / "live_schema_meta_20261130.txt"
+if not _FIXTURE.exists():
+    _pytest_guard.skip(
+        "tests/fixtures/live_schema_meta_20261130.txt is not part of this release; "
+        "these tests pin the live schema dump and are kept for the private tree",
+        allow_module_level=True,
+    )
+
+
 import json, pathlib, threading, uuid
 import pytest
 
