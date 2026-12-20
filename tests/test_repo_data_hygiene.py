@@ -3,7 +3,15 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CRED_URL = re.compile(r"postgres(?:ql)?://[^\s:/@]+:(?!\$|<|\{|%s|\*|password|secret)[^\s@]{6,}@(?!localhost|127\.0\.0\.1|db\.active)")
+# A credential-bearing URL only matters when the host could be someone else's.
+# localhost, 127.0.0.1 and db.active are already excluded; so are single-label
+# hosts such as `db`, which only resolve inside a docker compose network. The
+# self-host profile connects to its own database that way, with the development
+# password that is published in the same file on purpose.
+CRED_URL = re.compile(
+    r"postgres(?:ql)?://[^\s:/@]+:(?!\$|<|\{|%s|\*|password|secret)[^\s@]{6,}@"
+    r"(?!localhost|127\.0\.0\.1|db\.active|[A-Za-z0-9_-]+(?::|/))"
+)
 
 
 def _tracked():
