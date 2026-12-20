@@ -37,6 +37,12 @@ line per thing, so a reader does not have to guess which they are looking at.
 - **Background workers and embeddings.** No extraction workers, no pgvector data,
   so `raw_message_semantic_search` has nothing to search.
 
+- **The operator backfill scripts.** `scripts/` is not in the tree: the source
+  evidence backfill, the replay corpus builder and the repair appliers are
+  operator tooling run against the hosted database. The two tests that imported
+  them are gone with them; the gate behaviour they described is pinned in
+  `tests/test_source_grounded_listing_regressions.py`.
+
 ## Deliberately not attempted
 
 - **A model key.** The self-host profile runs with `EXTRACTION_AI_ENABLED=false`.

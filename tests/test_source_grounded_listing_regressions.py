@@ -126,3 +126,29 @@ def test_explicit_slice_location_overrides_broadcast_market_context():
     assert repaired["locality"]["resolved_locality"] == "SANPADA"
     assert repaired["micro_market"] == "SANPADA"
     assert "locality_repaired_from_explicit_source_boundary" in repaired["validation_flags"]
+
+def test_unsupported_configuration_is_dropped_with_its_title():
+    """A bhk the source never states is not evidence, and neither is a title."""
+    from extraction import _apply_source_evidence_gates
+
+    source = "Available in Bandra at 1.5 Cr, higher floor, well finished"
+    gated = _apply_source_evidence_gates(
+        {"bhk": 1.0, "summary_title": "1 BHK in Bandra", "validation_flags": []},
+        source,
+    )
+
+    assert gated.get("bhk") is None
+    assert gated.get("summary_title") is None
+    assert "bhk_source_missing" in gated["validation_flags"]
+
+
+def test_supported_configuration_survives_the_gate():
+    from extraction import _apply_source_evidence_gates
+
+    gated = _apply_source_evidence_gates(
+        {"bhk": 2.0, "summary_title": "2 BHK in Bandra", "validation_flags": []},
+        "2 BHK available in Bandra at 1.5 Cr",
+    )
+
+    assert gated.get("bhk") == 2.0
+    assert "bhk_source_missing" not in gated["validation_flags"]
