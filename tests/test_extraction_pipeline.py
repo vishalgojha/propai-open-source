@@ -836,6 +836,7 @@ def test_single_message_worker_uses_property_parser(monkeypatch):
         "furnishing_status": None, "title": None, "extraction_confidence": "high",
     }
 
+    monkeypatch.setenv("EXTRACTION_AI_ENABLED", "1")
     monkeypatch.setattr(lab.config, "load_excluded_groups", lambda: set())
     monkeypatch.setattr(ai_extraction, "ai_extract", lambda *_args, **_kwargs: {
         "extraction_source": "ai", "extraction": ai_item, "extractions": [ai_item], "provider_used": "fake",
@@ -1278,7 +1279,14 @@ def _run_broker_attribution(monkeypatch, sender_phone: str) -> dict:
             "sender_phone": sender_phone,
             "group": "group@g.us",
             "group_name": "Test Group",
-            "msg_text": "2 BHK for rent in Bandra West",
+            # Long enough to pass the cheap pre-LLM length gate. With a
+            # 29-character body the pipeline skips the message before broker
+            # attribution ever runs, so these four tests asserted on a row
+            # that was never saved.
+            "msg_text": (
+                "2 BHK for rent in Bandra West, 850 sqft carpet, semi furnished, "
+                "65,000 per month, available immediately, two covered parking"
+            ),
             "instance": "test",
             "is_dm": False,
             "message_uid": f"test-{sender_phone or 'empty'}",
