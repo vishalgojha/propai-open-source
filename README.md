@@ -44,7 +44,9 @@ your WhatsApp channel ──> API webhook ──> raw messages (Postgres)
 
 ## Quickstart: clone to first search
 
-Ten minutes, no accounts, no API keys, no model. You need Docker and git.
+Ten minutes, no accounts, no API keys, no model. You need Docker and git. Every
+command below was run against a fresh clone and an empty database before it was
+written down.
 
 ```bash
 git clone https://github.com/vishalgojha/propai-open-source
@@ -77,7 +79,7 @@ curl -s -X POST http://localhost:8000/api/selfhost/ingest \
   -H 'Content-Type: application/json' \
   -H 'X-PropAI-Internal-Token: selfhost-internal-token' \
   -d '{"event":"messages.upsert","instance":"propai-local","data":{"broker_id":"propai-local","key":{"remoteJid":"120363000000000001@g.us","fromMe":false,"participant":"919000000001@s.whatsapp.net"},"pushName":"Local","sender":{"name":"Local","id":"919000000001@s.whatsapp.net","phone":"919000000001"},"conversationName":"Local Test Group","message":{"conversation":"*Sample Residency Alpha* - Bandra West 3 BHK - 1200 sq ft - Fully Furnished - 4.5 Cr"}}}'
-# {"status":"stored","cards":1,"extraction_source":"deterministic:inline_bold_header",...}
+# {"status":"stored","cards":1,"extraction_source":"deterministic:single_block",...}
 
 curl -s "http://localhost:8000/api/external/v1/listings/search?q=Sample" \
   -H "Authorization: Bearer ppai_selfhost_local_dev_token_change_me_000000"
