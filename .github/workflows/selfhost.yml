@@ -48,8 +48,11 @@ jobs:
         run: docker compose run --rm -T mcp node scripts/selfhost-smoke.mjs
 
       - name: Live-storage tests against the compose Postgres
+        # The image does not carry the test tree (see .dockerignore), so mount it
+        # for this step instead of shipping it in a published layer.
         run: |
-          docker compose run --rm -T api sh -lc "python -m pip install --quiet pytest && python -m pytest tests/test_broker_dm_capture.py -q"
+          docker compose run --rm -T -v "$PWD/tests:/app/tests:ro" api \
+            sh -lc "python -m pip install --quiet pytest && python -m pytest tests/test_broker_dm_capture.py -q"
 
       - name: Container logs
         if: failure()
